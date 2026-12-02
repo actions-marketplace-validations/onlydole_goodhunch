@@ -233,7 +233,8 @@ export function renderMarkdown(report: DocsDriftReport, options: MarkdownOptions
   return `${lines.join("\n")}\n`;
 }
 
-function escapeData(value: string): string {
+/** Percent-escapes `%`, CR, and LF, so a value can't end a workflow command line or start a new one. */
+export function escapeData(value: string): string {
   return value.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 }
 

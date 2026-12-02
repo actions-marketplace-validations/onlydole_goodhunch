@@ -193,8 +193,9 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
     ...(options.assetParity !== undefined ? { assetParity: options.assetParity } : {}),
     ...(options.maxHtmlDocs !== undefined ? { maxHtmlDocs: options.maxHtmlDocs } : {}),
   });
-  for (const doc of analysis.droppedCandidates) note(`candidate ${doc} dropped by maxCandidates`);
-  for (const skip of analysis.skippedDocs) note(`doc ${skip.path} skipped (${skip.reason})`);
+  // Repo paths are quoted, so a file name can't add a line or pass for part of the message.
+  for (const doc of analysis.droppedCandidates) note(`candidate ${JSON.stringify(doc)} dropped by maxCandidates`);
+  for (const skip of analysis.skippedDocs) note(`doc ${JSON.stringify(skip.path)} skipped (${skip.reason})`);
   const assetParity: AssetParityStatus | undefined =
     options.assetParity !== undefined
       ? { status: "checked", rules: options.assetParity.length }

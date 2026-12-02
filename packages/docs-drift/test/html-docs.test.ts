@@ -358,7 +358,7 @@ describe("generated and minified HTML floods", () => {
     const md = renderMarkdown(report);
     expect(md).toContain("### Skipped docs");
     expect(md).toContain("`docs/api.html` · minified");
-    expect(report.log).toContain("doc docs/api.html skipped (minified)");
+    expect(report.log).toContain('doc "docs/api.html" skipped (minified)');
   });
 
   test("CLI rejects a --max-html-docs value that isn't a whole number", async () => {

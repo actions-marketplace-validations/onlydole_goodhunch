@@ -16,7 +16,7 @@ import {
 import { parseUnifiedDiff, type FileDiff } from "./diff.ts";
 import { excludePaths, isExcluded, loadRepoSnapshot } from "./repo.ts";
 import { DEFAULT_FIXTURES_DIR, formatReplay, loadFixtureCase, loadFixtureCases, runReplay } from "./replay.ts";
-import { renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
+import { escapeData, renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
 import { createDocsDriftStubRunner } from "./stub.ts";
 import { evaluateTextDrift, type Thresholds } from "./text-drift.ts";
 import { evaluateVisualDrift } from "./visual-drift.ts";
@@ -93,7 +93,10 @@ function resolveMode(values: { stub?: boolean; "deterministic-only"?: boolean })
   return { mode: "live", runner: createLiveJevRunner() };
 }
 
-const log = (message: string) => process.stderr.write(`docs-drift: ${message}\n`);
+// Messages carry repo paths and arguments. Escaping line breaks keeps any of them from starting
+// a new log line that the Actions runner would read as a workflow command.
+export const formatLogLine = (message: string) => `docs-drift: ${escapeData(message)}\n`;
+const log = (message: string) => process.stderr.write(formatLogLine(message));
 
 function writeOut(path: string, content: string | Uint8Array) {
   mkdirSync(dirname(resolve(path)), { recursive: true });
@@ -392,7 +395,7 @@ export async function main(argv: string[]): Promise<number> {
     }
   } catch (err) {
     if (err instanceof UsageError || (err instanceof Error && "code" in err && String(err.code).startsWith("ERR_PARSE_ARGS"))) {
-      process.stderr.write(`docs-drift: ${err.message}\n\n${USAGE}`);
+      process.stderr.write(`${formatLogLine(err.message)}\n${USAGE}`);
       return 2;
     }
     throw err;

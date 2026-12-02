@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../src/cli.ts";
+import { formatLogLine, main } from "../src/cli.ts";
 import { analyzeDeterministic, normalizeRepoRelPath } from "../src/deterministic.ts";
 import { runDocsDrift } from "../src/pipeline.ts";
 import { loadRepoSnapshot, snapshotFromRecord, type RepoSnapshot } from "../src/repo.ts";
@@ -165,5 +165,48 @@ describe("asset parity rules", () => {
       writeFileSync(manifest, "[]");
       expect((await quietMain([...args, "--asset-parity", manifest, "--asset-parity-skipped", "missing-from-base"])).code).toBe(2);
     });
+  });
+});
+
+describe("logs never pass a repo-controlled line break through", () => {
+  const injected = "docs/x\n::error title=pwned::owned.md";
+
+  test("a skipped doc whose name holds a newline can't start a workflow command", async () => {
+    await withTmp(async (dir) => {
+      mkdirSync(join(dir, "docs"));
+      writeFileSync(join(dir, injected), new Uint8Array([35, 0, 1]));
+      writeFileSync(join(dir, "pr.diff"), "");
+      const { code, stderr } = await quietMain(["check", "--deterministic-only", "--repo", dir, "--diff", join(dir, "pr.diff"), "--json", join(dir, "r.json")]);
+      expect(code).toBe(0);
+      expect(stderr).toContain("skipped (unreadable)");
+      for (const line of stderr.split("\n")) expect(line.startsWith("::")).toBe(false);
+      expect(stderr).toContain(`doc ${JSON.stringify(injected)} skipped (unreadable)`);
+    });
+  });
+
+  test("pipeline notes quote repo paths", async () => {
+    const repo = snapshotFromRecord({ [injected]: new Uint8Array([0]) });
+    const report = await runDocsDrift({ diff: "", repo, mode: "deterministic-only" });
+    expect(report.log).toContain(`doc ${JSON.stringify(injected)} skipped (unreadable)`);
+    expect(report.log.every((l) => !l.includes("\n"))).toBe(true);
+  });
+
+  test("a usage error that echoes an argument is escaped too", async () => {
+    await withTmp(async (dir) => {
+      const fixtures = join(dir, "empty\n::error::x");
+      mkdirSync(fixtures);
+      const { code, stderr } = await quietMain(["replay", "--stub", "--fixtures", fixtures]);
+      expect(code).toBe(2);
+      expect(stderr).toContain("no fixture cases under");
+      for (const line of stderr.split("\n")) expect(line.startsWith("::")).toBe(false);
+    });
+  });
+});
+
+describe("the CLI log sink", () => {
+  test("keeps every message on one line, whatever path it carries", () => {
+    const line = formatLogLine("visual docs/a\r\n::error::x.png: Jev check failed open (100% busy)");
+    expect(line).toBe("docs-drift: visual docs/a%0D%0A::error::x.png: Jev check failed open (100%25 busy)\n");
+    expect(line.split("\n").length).toBe(2);
   });
 });
