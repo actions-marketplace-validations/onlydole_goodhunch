@@ -27,6 +27,8 @@ export interface DocsDriftOptions {
   readonly thresholds?: Thresholds;
   readonly xray?: boolean;
   readonly maxCandidates?: number;
+  /** The most screenshot pairs sent to Jev for one pull request. Defaults to `MAX_SCREENSHOTS`. */
+  readonly maxScreenshots?: number;
   readonly concurrency?: number;
   readonly textTimeoutMs?: number;
   readonly visualTimeoutMs?: number;
@@ -39,12 +41,13 @@ export interface SkippedText {
 }
 
 export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
+export const MAX_SCREENSHOTS = 25;
 
 export interface SkippedVisual {
   readonly doc: string;
   readonly line: number;
   readonly imagePath: string;
-  readonly reason: "no-fresh-capture" | "jev-not-run" | "too-large";
+  readonly reason: "no-fresh-capture" | "jev-not-run" | "too-large" | "over-limit";
   readonly changedRatio: number | null;
 }
 
@@ -193,6 +196,7 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
 
   const visualSkipped: SkippedVisual[] = [];
   const visualInputs: VisualDriftInput[] = [];
+  const maxScreenshots = options.maxScreenshots ?? MAX_SCREENSHOTS;
   const seenImages = new Set<string>();
   for (const ref of analysis.screenshots) {
     if (seenImages.has(ref.imagePath)) continue;
@@ -208,6 +212,11 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
     if (stored === undefined) continue;
     if (fresh.length > MAX_SCREENSHOT_BYTES || stored.length > MAX_SCREENSHOT_BYTES) {
       visualSkipped.push({ ...ref, reason: "too-large", changedRatio: null });
+      continue;
+    }
+    if (visualInputs.length >= maxScreenshots) {
+      visualSkipped.push({ ...ref, reason: "over-limit", changedRatio: null });
+      note(`screenshot ${ref.imagePath} dropped by maxScreenshots`);
       continue;
     }
     visualInputs.push({ doc: ref.doc, line: ref.line, imagePath: ref.imagePath, stored, fresh });
