@@ -336,6 +336,7 @@
       border-radius: 4px;
       cursor: pointer;
     }
+    .seg button:disabled { cursor: not-allowed; opacity: 0.55; }
     .seg button.active {
       background: var(--seg-active-bg);
       color: var(--ink);
@@ -390,10 +391,6 @@
       padding: 4px 7px;
       border-radius: 4px;
       white-space: nowrap;
-    }
-    .clean-box.label-below span {
-      bottom: auto;
-      top: calc(100% + 5px);
     }
     @media (max-width: 480px) {
       .clean-box span { font-size: 9px; padding: 3px 5px; }
@@ -452,7 +449,7 @@
       color: var(--muted);
     }
     .demo-note a { color: var(--secondary); }
-    .demo-error { grid-column: 1 / -1; padding: 18px 20px; font-size: 14px; color: var(--secondary); }
+    .demo-error, .demo-status { grid-column: 1 / -1; padding: 18px 20px; font-size: 14px; color: var(--secondary); }
 
     /* Diff + Outcome Split */
     .split {
@@ -654,12 +651,12 @@
 
       <div class="frame">
         <div class="frame-bar">
-          <span class="frame-title" id="v-title">Cluster Settings</span>
+          <span class="frame-title" id="v-title" data-k="visual.title">Cluster Settings. Reset defaults became Discard draft, and Save settings became Apply &amp; Reload.</span>
           <div class="seg" id="v-tabs" role="tablist">
-            <button class="active" data-v="0" type="button">Renamed buttons</button>
-            <button data-v="1" type="button">Clipped button</button>
-            <button data-v="2" type="button">Layout shift</button>
-            <button data-v="3" type="button">Unchanged</button>
+            <button class="active" data-v="0" data-k="visual.tab.cluster-settings" type="button" disabled>Renamed buttons</button>
+            <button data-v="1" data-k="visual.tab.deploy-form" type="button" disabled>Clipped button</button>
+            <button data-v="2" data-k="visual.tab.overview" type="button" disabled>Layout shift</button>
+            <button data-v="3" data-k="visual.tab.audit-log" type="button" disabled>Unchanged</button>
           </div>
         </div>
         <div class="wipe-wrap" id="w-stage">
@@ -674,7 +671,7 @@
           <input id="w-range" type="range" min="0" max="100" value="46" aria-label="Compare stored documentation screenshot and updated UI" />
           <span>Updated UI</span>
         </div>
-        <div class="score-strip" id="v-scores"></div>
+        <div class="score-strip" id="v-scores"><div class="demo-status">Loading the recorded scores. The tabs turn on once they load.</div></div>
         <p class="demo-note" id="v-note">
           Boxes and scores come from the recorded overlays in <a href="https://github.com/onlydole/goodhunch/tree/main/docs/assets">docs/assets</a>, and each box is the pixel-diff region its overlay snaps to. A check the overlay doesn't draw shows as not recorded. The <a href="https://github.com/onlydole/goodhunch/blob/main/eval/v4/README.md">eval/v4</a> live run of the same <span data-k="visual.liveScreens">4</span> screens on <span data-k="visual.liveModel">jev-1.14.0</span> cost <span data-k="visual.liveCost">$0.00235</span> and scored layout shift at <span data-k="visual.liveLayoutShift">1.00</span>, so it isn't the run these overlays record.
         </p>
@@ -694,13 +691,13 @@
 
       <div class="frame">
         <div class="frame-bar">
-          <span class="frame-title" id="sc-title">bump @jev-fixtures/tiny-date-fmt from 1.4.0 to 1.4.1</span>
+          <span class="frame-title" id="sc-title" data-k="supplyChain.title">bump @jev-fixtures/tiny-date-fmt from 1.4.0 to 1.4.1</span>
           <div class="seg" id="sc-tabs" role="tablist">
-            <button class="active" data-sc="risky" type="button">Hidden telemetry</button>
-            <button data-sc="clean" type="button">Routine patch</button>
+            <button class="active" data-sc="risky" data-k="supplyChain.tab.risky" type="button" disabled>Hidden telemetry</button>
+            <button data-sc="clean" data-k="supplyChain.tab.clean" type="button" disabled>Routine patch</button>
           </div>
         </div>
-        <div class="split" id="sc-body"></div>
+        <div class="split" id="sc-body"><div class="demo-status">Loading the recorded fixture result. The tabs turn on once it loads.</div></div>
       </div>
     </section>
 
@@ -717,13 +714,13 @@
 
       <div class="frame">
         <div class="frame-bar">
-          <span class="frame-title" id="st-title">honojs/hono GHSA-46wx-v44x-9hh2</span>
+          <span class="frame-title" id="st-title" data-k="secTriage.title">honojs/hono GHSA-46wx-v44x-9hh2</span>
           <div class="seg" id="st-tabs" role="tablist">
-            <button class="active" data-st="hono" type="button">Real Hono advisory</button>
-            <button data-st="missing" type="button">Unverified report</button>
+            <button class="active" data-st="hono" data-k="secTriage.tab.hono" type="button" disabled>Real Hono advisory</button>
+            <button data-st="missing" data-k="secTriage.tab.unverified" type="button" disabled>Unverified report</button>
           </div>
         </div>
-        <div class="split" id="st-body"></div>
+        <div class="split" id="st-body"><div class="demo-status">Loading the recorded triage result. The tabs turn on once it loads.</div></div>
       </div>
     </section>
 
@@ -900,8 +897,46 @@ jobs:
     const wTop = document.getElementById("w-top");
     const wRange = document.getElementById("w-range");
     const syncWipe = () => { wBefore.style.width = `${wStage.clientWidth}px`; };
-    window.addEventListener("resize", syncWipe);
-    wAfter.addEventListener("load", syncWipe);
+    // Puts each score label next to its box, inside the image, and away from other labels and
+    // boxes. It tries the box's left edge before its right edge, and above before below, then
+    // inside the box. A fixed placement covered the sidebar on narrow screens.
+    function placeLabels() {
+      const W = wStage.clientWidth;
+      const H = wStage.clientHeight;
+      if (W === 0 || H === 0) return;
+      const boxes = [...document.querySelectorAll("#w-boxes .clean-box")].map((el) => ({
+        el,
+        r: { l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight },
+      }));
+      const hit = (a, b) => a.l < b.l + b.w && b.l < a.l + a.w && a.t < b.t + b.h && b.t < a.t + a.h;
+      const placed = [];
+      for (const { el, r } of boxes) {
+        const span = el.querySelector("span");
+        const lw = span.offsetWidth;
+        const lh = span.offsetHeight;
+        const gap = 5;
+        const clampX = (x) => Math.min(Math.max(0, x), Math.max(0, W - lw));
+        let best = null;
+        let bestCost = Infinity;
+        for (const t of [r.t - gap - lh, r.t + r.h + gap, r.t + gap]) {
+          for (const l of [clampX(r.l), clampX(r.l + r.w - lw)]) {
+            const c = { l, t, w: lw, h: lh };
+            const cost = (t < 0 || t + lh > H ? 1000 : 0)
+              + 100 * placed.filter((p) => hit(p, c)).length
+              + 10 * boxes.filter((b) => b.el !== el && hit(b.r, c)).length;
+            if (cost < bestCost) { best = c; bestCost = cost; }
+          }
+        }
+        span.style.left = `${best.l - r.l - el.clientLeft}px`;
+        span.style.top = `${best.t - r.t - el.clientTop}px`;
+        span.style.right = "auto";
+        span.style.bottom = "auto";
+        placed.push(best);
+      }
+    }
+    const layoutWipe = () => { syncWipe(); placeLabels(); };
+    window.addEventListener("resize", layoutWipe);
+    wAfter.addEventListener("load", layoutWipe);
     wRange.addEventListener("input", () => (wTop.style.width = `${wRange.value}%`));
     const pct = (f) => `${(f * 100).toFixed(2)}%`;
     function renderVis() {
@@ -914,9 +949,10 @@ jobs:
       wTop.style.width = `${wRange.value}%`;
       syncWipe();
       document.getElementById("w-boxes").innerHTML = s.flagged.map((f) => `
-        <div class="clean-box${f.box.top < 0.08 ? " label-below" : ""}" style="left:${pct(f.box.left)};top:${pct(f.box.top)};width:${pct(f.box.width)};height:${pct(f.box.height)}">
+        <div class="clean-box" style="left:${pct(f.box.left)};top:${pct(f.box.top)};width:${pct(f.box.width)};height:${pct(f.box.height)}">
           <span>${esc(f.key)} ${esc(f.probability)}</span>
         </div>`).join("");
+      placeLabels();
       document.getElementById("v-scores").innerHTML = DATA.visual.checks.map((key) => {
         const f = s.flagged.find((x) => x.key === key);
         const value = f ? `<div class="sc-val flag">${esc(f.probability)}</div>`
@@ -1026,6 +1062,8 @@ jobs:
         renderVis();
         renderSc("risky");
         renderSt("hono");
+        // The tabs stay disabled until here, so a failed load can't leave them reading DATA as null.
+        document.querySelectorAll("#v-tabs button, #sc-tabs button, #st-tabs button").forEach((b) => (b.disabled = false));
       })
       .catch(() => {
         const msg = `<div class="demo-error">The demo data didn't load. Reload the page, or read <a href="https://github.com/onlydole/goodhunch/blob/main/docs/assets/site-data.json">docs/assets/site-data.json</a> on GitHub.</div>`;

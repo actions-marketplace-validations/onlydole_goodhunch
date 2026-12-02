@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildSiteData, PARITY_MANIFEST_PATH, renderSiteData, SCREENS, SITE_DATA_PATH, type ScreenSpec } from "./site-data.ts";
+import {
+  buildSiteData,
+  captionFor,
+  contrastRatio,
+  PARITY_MANIFEST_PATH,
+  renderSiteData,
+  SCREENS,
+  SITE_DATA_PATH,
+  type ScreenSpec,
+} from "./site-data.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const html = readFileSync(join(ROOT, "docs/index.html"), "utf8");
@@ -88,9 +97,54 @@ describe("GitHub Pages demo data", () => {
     expect(() => buildSiteData(ROOT, oneRegion)).toThrow(/doesn't reproduce/);
   });
 
-  test("a caption that no longer matches the demo source fails the build", () => {
-    const stale = SCREENS.map((s) => (s.id === "cluster-settings" ? { ...s, evidence: [...s.evidence, "Save changes"] } : s));
-    expect(() => buildSiteData(ROOT, stale)).toThrow(/no longer contains Save changes/);
+  test("captions are built from facts the capture source shows", () => {
+    expect(data.visual.screens.map((s) => s.change)).toEqual(SCREENS.map((s) => captionFor(s.facts)));
+    expect(data.visual.screens.find((s) => s.id === "deploy-form")!.change).toBe(
+      "The Start rolling deployment button clips its label, and the subtitle and digest label fade into the background.",
+    );
+  });
+
+  test("a fact the capture source doesn't show fails the build", () => {
+    const withFacts = (id: string, facts: ScreenSpec["facts"]): ScreenSpec[] =>
+      SCREENS.map((s) => (s.id === id ? { ...s, facts } : s));
+    // Same words, reversed meaning.
+    expect(() => buildSiteData(ROOT, withFacts("cluster-settings", [{ kind: "renamed", from: "Discard draft", to: "Reset defaults" }]))).toThrow(
+      /doesn't show that Discard draft became Reset defaults/,
+    );
+    expect(() => buildSiteData(ROOT, withFacts("overview", [{ kind: "removed", text: "Pods", noun: "card", selector: 'class="card"' }]))).toThrow(
+      /the Pods card is gone/,
+    );
+    expect(() =>
+      buildSiteData(ROOT, withFacts("deploy-form", [{ kind: "faded", name: "replica label", selector: "<label", text: "Replica count" }])),
+    ).toThrow(/the replica label changed color/);
+    expect(() => buildSiteData(ROOT, withFacts("overview", [{ kind: "unchanged" }]))).toThrow(/the screen is unchanged/);
+    expect(() => buildSiteData(ROOT, withFacts("audit-log", [{ kind: "removed", text: "Audit Log", noun: "title", selector: "title" }]))).toThrow();
+  });
+
+  test("the low-contrast check uses the WCAG ratio", () => {
+    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
+    expect(contrastRatio("#1e293b", "#0f172a")).toBeLessThan(1.5);
+    expect(contrastRatio("#94a3b8", "#0f172a")).toBeGreaterThan(4.5);
+  });
+
+  test("demo titles and tab labels are bound to the data, in screen order", () => {
+    for (const [i, screen] of data.visual.screens.entries()) {
+      expect(html).toMatch(new RegExp(`<button[^>]*data-v="${i}"[^>]*data-k="visual\\.tab\\.${screen.id}"`));
+    }
+    expect(html).toMatch(/id="v-title" data-k="visual\.title"/);
+    expect(html).toMatch(/data-sc="risky" data-k="supplyChain\.tab\.risky"/);
+    expect(html).toMatch(/data-sc="clean" data-k="supplyChain\.tab\.clean"/);
+    expect(html).toMatch(/data-st="hono" data-k="secTriage\.tab\.hono"/);
+    expect(html).toMatch(/data-st="missing" data-k="secTriage\.tab\.unverified"/);
+  });
+
+  test("demo tabs stay disabled until the data loads", () => {
+    const tabs = [...html.matchAll(/<button[^>]*data-(?:v|sc|st)="[^"]+"[^>]*>/g)].map((m) => m[0]);
+    expect(tabs.length).toBe(8);
+    for (const tab of tabs) expect(tab).toContain(" disabled");
+    const success = html.slice(html.indexOf(".then((data) => {"), html.indexOf(".catch(() => {"));
+    expect(success).toContain("(b.disabled = false)");
+    expect(html.slice(html.indexOf(".catch(() => {"))).not.toContain("disabled = false");
   });
 
   test("sec-triage numbers come from the scale run and fixture 09", () => {

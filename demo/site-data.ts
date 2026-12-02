@@ -29,14 +29,34 @@ export interface RecordedCheck {
   readonly regions: readonly number[];
 }
 
+export const CAPTURE_SCRIPT = "demo/capture-ui-screenshots.ts";
+
+/**
+ * One claim about what changed on a screen. buildSiteData checks each one against the before and
+ * after HTML that demo/capture-ui-screenshots.ts renders, then builds the caption from the facts
+ * alone, so the caption can't say anything the capture source doesn't show.
+ */
+export type ScreenFact =
+  /** A button's text changed from `from` to `to`. */
+  | { readonly kind: "renamed"; readonly from: string; readonly to: string }
+  /** A banner whose text contains `name` now sits above the page header. */
+  | { readonly kind: "banner"; readonly name: string; readonly text: string }
+  /** The button with this label is now clipped with overflow:hidden and text-overflow:clip. */
+  | { readonly kind: "clipped"; readonly label: string }
+  /** Text inside `selector` now uses a color with under 1.5:1 contrast against the page. */
+  | { readonly kind: "faded"; readonly name: string; readonly selector: string; readonly text: string }
+  /** The `text` element inside `selector`, called a `noun` in the caption, is gone. */
+  | { readonly kind: "removed"; readonly text: string; readonly noun: string; readonly selector: string }
+  /** The before and after HTML are the same. */
+  | { readonly kind: "unchanged" };
+
 export interface ScreenSpec {
   readonly id: string;
   readonly title: string;
   readonly tab: string;
-  readonly change: string;
-  /** Strings that must appear in `evidenceFile`, so the caption can't drift from the demo. */
-  readonly evidence: readonly string[];
-  readonly evidenceFile: string;
+  /** The case id in demo/capture-ui-screenshots.ts that renders this screen. */
+  readonly captureCase: string;
+  readonly facts: readonly ScreenFact[];
   /** What the annotated PNG in docs/assets shows. Empty for a screen with no overlay. */
   readonly recorded: readonly RecordedCheck[];
 }
@@ -51,27 +71,23 @@ export const SCREENS: readonly ScreenSpec[] = [
     id: "cluster-settings",
     title: "Cluster Settings",
     tab: "Renamed buttons",
-    change: "Reset defaults became Discard draft, and Save settings became Apply & Reload.",
-    evidence: [
-      '-      <button className="btn-secondary">Reset defaults</button>',
-      '-      <button className="btn-primary">Save settings</button>',
-      '+      <button className="btn-secondary">Discard draft</button>',
-      '+      <button className="btn-primary">Apply & Reload</button>',
+    captureCase: "button-rename",
+    facts: [
+      { kind: "renamed", from: "Reset defaults", to: "Discard draft" },
+      { kind: "renamed", from: "Save settings", to: "Apply & Reload" },
     ],
-    evidenceFile: "demo/ui-drift/pr.diff",
     recorded: [{ key: "changed_label", probability: 0.99, regions: [0] }],
   },
   {
     id: "deploy-form",
     title: "Deploy Service",
     tab: "Clipped button",
-    change: "The Start rolling deployment button clips its label, and the subtitle and digest label fade into the background.",
-    evidence: [
-      'style="width:128px;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left">Start rolling deployment',
-      '<div class="subtitle" style="color:#1e293b">Roll out a verified container digest</div>',
-      '<label style="color:#1e293b">Container image digest</label>',
+    captureCase: "truncated-contrast",
+    facts: [
+      { kind: "clipped", label: "Start rolling deployment" },
+      { kind: "faded", name: "subtitle", selector: 'class="subtitle"', text: "Roll out a verified container digest" },
+      { kind: "faded", name: "digest label", selector: "<label", text: "Container image digest" },
     ],
-    evidenceFile: "demo/capture-ui-screenshots.ts",
     recorded: [
       { key: "truncated_text", probability: 0.98, regions: [0] },
       { key: "contrast_regression", probability: 0.96, regions: [1, 2] },
@@ -81,25 +97,149 @@ export const SCREENS: readonly ScreenSpec[] = [
     id: "overview",
     title: "Cluster Overview",
     tab: "Layout shift",
-    change: "A maintenance banner pushes the header down, and the API latency card and recent events panel are gone.",
-    evidence: [
-      "<strong>Maintenance window scheduled Sunday 02:00 UTC</strong>",
-      '<div class="card"><div class="card-label">API Latency</div>',
-      '<div class="card-label">Recent Events</div>',
+    captureCase: "layout-and-banner-shift",
+    facts: [
+      { kind: "banner", name: "maintenance", text: "Maintenance window scheduled Sunday 02:00 UTC" },
+      { kind: "removed", text: "API Latency", noun: "card", selector: 'class="card"' },
+      { kind: "removed", text: "Recent Events", noun: "panel", selector: 'class="panel"' },
     ],
-    evidenceFile: "demo/capture-ui-screenshots.ts",
     recorded: [{ key: "layout_shift", probability: 0.99, regions: [0, 1, 3, 4] }],
   },
   {
     id: "audit-log",
     title: "Audit Log",
     tab: "Unchanged",
-    change: "Nothing changed. The capture matches the stored screenshot byte for byte, so Jev never runs.",
-    evidence: ['id: "unchanged-control"', 'filename: "docs/img/audit-log.png"'],
-    evidenceFile: "demo/capture-ui-screenshots.ts",
+    captureCase: "unchanged-control",
+    facts: [{ kind: "unchanged" }],
     recorded: [],
   },
 ];
+
+/** Joins clauses as "a", "a, and b", or "a, b, and c", capitalized with a final period. */
+function sentence(clauses: readonly string[]): string {
+  const body = clauses.length <= 2 ? clauses.join(", and ") : `${clauses.slice(0, -1).join(", ")}, and ${clauses.at(-1)}`;
+  return `${body.charAt(0).toUpperCase()}${body.slice(1)}.`;
+}
+
+function listed(items: readonly string[]): string {
+  return items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
+}
+
+/** The caption for a screen, built only from its facts. */
+export function captionFor(facts: readonly ScreenFact[]): string {
+  if (facts.some((f) => f.kind === "unchanged")) {
+    return "Nothing changed. The capture matches the stored screenshot byte for byte, so Jev never runs.";
+  }
+  const clauses: string[] = [];
+  for (const f of facts) if (f.kind === "renamed") clauses.push(`${f.from} became ${f.to}`);
+  for (const f of facts) if (f.kind === "banner") clauses.push(`a ${f.name} banner pushes the header down`);
+  for (const f of facts) if (f.kind === "clipped") clauses.push(`the ${f.label} button clips its label`);
+  const faded = facts.flatMap((f) => (f.kind === "faded" ? [f.name] : []));
+  if (faded.length > 0) clauses.push(`the ${listed(faded)} ${faded.length === 1 ? "fades" : "fade"} into the background`);
+  const removed = facts.flatMap((f) => (f.kind === "removed" ? [`${f.text} ${f.noun}`] : []));
+  if (removed.length > 0) clauses.push(`the ${listed(removed)} ${removed.length === 1 ? "is" : "are"} gone`);
+  if (clauses.length === 0) throw new Error("a changed screen needs at least one fact");
+  return sentence(clauses);
+}
+
+interface CaptureCase {
+  readonly before: string;
+  readonly after: string;
+  readonly pageBackground: string;
+}
+
+function decodeCaptureHtml(html: string): string {
+  return html.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
+/** The template literal after `marker` in a capture case, which is the HTML the browser renders. */
+function templateAfter(block: string, marker: string, caseId: string): string {
+  const at = block.indexOf(marker);
+  const open = at === -1 ? -1 : block.indexOf("`", at);
+  const close = open === -1 ? -1 : block.indexOf("`", open + 1);
+  if (close === -1) throw new Error(`${CAPTURE_SCRIPT} case ${caseId} has no ${marker} template`);
+  return decodeCaptureHtml(block.slice(open + 1, close));
+}
+
+function readCaptureCase(root: string, caseId: string): CaptureCase {
+  const source = readText(root, CAPTURE_SCRIPT);
+  const start = source.indexOf(`id: "${caseId}"`);
+  if (start === -1) throw new Error(`${CAPTURE_SCRIPT} has no case ${caseId}`);
+  const end = source.indexOf("\n  },", start);
+  const block = source.slice(start, end === -1 ? undefined : end);
+  const pageBackground = source.match(/\bbody \{[^}]*?background: (#[0-9a-f]{6});/i)?.[1];
+  if (pageBackground === undefined) throw new Error(`${CAPTURE_SCRIPT} no longer sets a body background`);
+  return { before: templateAfter(block, "beforeHtml:", caseId), after: templateAfter(block, "afterHtml:", caseId), pageBackground };
+}
+
+function relativeLuminance(hex: string): number {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+/** WCAG contrast ratio between two #rrggbb colors. */
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+/** The source line holding `>text<`, joined with the line before it, or undefined. */
+function lineWith(html: string, text: string): string | undefined {
+  const lines = html.split("\n");
+  const i = lines.findIndex((l) => l.includes(`>${text}<`));
+  return i === -1 ? undefined : `${lines[i - 1] ?? ""}\n${lines[i]}`;
+}
+
+function checkFact(screenId: string, capture: CaptureCase, fact: ScreenFact): void {
+  const fail = (why: string): never => {
+    throw new Error(`${screenId}: ${CAPTURE_SCRIPT} doesn't show that ${why}`);
+  };
+  const { before, after } = capture;
+  const has = (html: string, text: string) => html.includes(`>${text}<`);
+  switch (fact.kind) {
+    case "renamed":
+      if (!has(before, fact.from) || has(after, fact.from) || !has(after, fact.to) || has(before, fact.to)) {
+        fail(`${fact.from} became ${fact.to}`);
+      }
+      return;
+    case "banner": {
+      const at = after.indexOf(fact.text);
+      if (!fact.text.toLowerCase().includes(fact.name) || before.includes(fact.text) || at === -1) fail(`a ${fact.name} banner was added`);
+      if (!after.slice(0, at).includes('class="banner"') || at > after.indexOf('class="header"')) fail(`the ${fact.name} banner sits above the header`);
+      return;
+    }
+    case "clipped": {
+      const now = lineWith(after, fact.label) ?? "";
+      const was = lineWith(before, fact.label);
+      if (was === undefined || was.includes("text-overflow:clip") || !now.includes("overflow:hidden") || !now.includes("text-overflow:clip")) {
+        fail(`the ${fact.label} button clips its label`);
+      }
+      return;
+    }
+    case "faded": {
+      const now = lineWith(after, fact.text);
+      const was = lineWith(before, fact.text);
+      const color = now?.match(new RegExp(`style="color:(#[0-9a-f]{6})">${fact.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<`, "i"))?.[1];
+      if (now === undefined || was === undefined || color === undefined || was.includes(`style="color:`) || !now.includes(fact.selector)) {
+        fail(`the ${fact.name} changed color`);
+      }
+      if (contrastRatio(color!, capture.pageBackground) >= 1.5) fail(`the ${fact.name} fades into the background`);
+      return;
+    }
+    case "removed": {
+      const was = lineWith(before, fact.text);
+      if (was === undefined || !was.includes(fact.selector) || has(after, fact.text)) fail(`the ${fact.text} ${fact.noun} is gone`);
+      return;
+    }
+    case "unchanged":
+      if (before !== after) fail("the screen is unchanged");
+      return;
+  }
+}
 
 interface Box {
   readonly left: number;
@@ -138,6 +278,7 @@ export interface SiteData {
   readonly secTriage: {
     readonly hono: {
       readonly title: string;
+      readonly tab: string;
       readonly source: string;
       readonly file: string;
       readonly symbol: string;
@@ -152,6 +293,7 @@ export interface SiteData {
     };
     readonly unverified: {
       readonly title: string;
+      readonly tab: string;
       readonly source: string;
       readonly lane: string;
       readonly pathsCited: number;
@@ -169,6 +311,7 @@ export interface SiteData {
 
 interface SupplyChainCase {
   readonly title: string;
+  readonly tab: string;
   readonly source: string;
   readonly file: string;
   readonly lines: readonly { readonly kind: "add" | "del" | "ctx"; readonly text: string }[];
@@ -216,10 +359,8 @@ function unionBox(boxes: readonly BoxCoordinates[]): BoxCoordinates {
 
 function buildVisual(root: string, specs: readonly ScreenSpec[]): SiteData["visual"] {
   const screens = specs.map((spec) => {
-    const evidence = readText(root, spec.evidenceFile);
-    for (const needle of spec.evidence) {
-      if (!evidence.includes(needle)) throw new Error(`${spec.id}: ${spec.evidenceFile} no longer contains ${needle}`);
-    }
+    const capture = readCaptureCase(root, spec.captureCase);
+    for (const fact of spec.facts) checkFact(spec.id, capture, fact);
     const imagePath = `docs/img/${spec.id}.png`;
     const stored = readBytes(root, `demo/ui-drift/repo/${imagePath}`);
     const fresh = readBytes(root, `demo/ui-drift/fresh/${imagePath}`);
@@ -265,12 +406,15 @@ function buildVisual(root: string, specs: readonly ScreenSpec[]): SiteData["visu
     } else if (!deterministic.identical) {
       throw new Error(`${spec.id}: has no recorded overlay but the capture changed`);
     }
+    if (spec.facts.some((f) => f.kind === "unchanged") !== deterministic.identical) {
+      throw new Error(`${spec.id}: the facts say ${deterministic.identical ? "it changed" : "nothing changed"}, but the captures disagree`);
+    }
 
     return {
       id: spec.id,
       title: spec.title,
       tab: spec.tab,
-      change: spec.change,
+      change: captionFor(spec.facts),
       identical: deterministic.identical,
       pixelDiffRegions: regions.length,
       overlay,
@@ -329,12 +473,13 @@ function diffHunkLines(diff: string, file: string, limit: number): SupplyChainCa
 function buildSupplyChain(root: string): SiteData["supplyChain"] {
   const manifestPath = "packages/supply-chain/fixtures/manifest.json";
   const manifest = readJson<Manifest>(root, manifestPath);
-  const pick = (id: string, file: string, limit: number): SupplyChainCase => {
+  const pick = (id: string, tab: string, file: string, limit: number): SupplyChainCase => {
     const fixture = manifest.fixtures.find((f) => f.id === id);
     if (fixture === undefined) throw new Error(`${manifestPath} has no fixture ${id}`);
     const diffPath = `packages/supply-chain/fixtures/${id}/package.diff`;
     return {
       title: fixture.title.replace(/^chore\(deps\): /, ""),
+      tab,
       source: diffPath,
       file: file.replace(/^node_modules\//, ""),
       lines: diffHunkLines(readText(root, diffPath), file, limit),
@@ -349,8 +494,8 @@ function buildSupplyChain(root: string): SiteData["supplyChain"] {
   if (live[1] !== live[3]) throw new Error(`${v4} fixture count doesn't match its live replay total`);
   if (manifest.fixtures.length !== Number(live[1])) throw new Error(`${v4} counts ${live[1]} fixtures, and ${manifestPath} has ${manifest.fixtures.length}`);
   return {
-    risky: pick("unexpected-telemetry", "node_modules/@jev-fixtures/tiny-date-fmt/lib/usage.js", 17),
-    clean: pick("npm-patch-ms", "node_modules/ms/index.js", 7),
+    risky: pick("unexpected-telemetry", "Hidden telemetry", "node_modules/@jev-fixtures/tiny-date-fmt/lib/usage.js", 17),
+    clean: pick("npm-patch-ms", "Routine patch", "node_modules/ms/index.js", 7),
     liveReplay: { source: v4, matched: Number(live[2]), total: Number(live[3]) },
   };
 }
@@ -398,6 +543,7 @@ function buildSecTriage(root: string): SiteData["secTriage"] {
   return {
     hono: {
       title: `${repoEntry.spec.repo} ${id}`,
+      tab: "Real Hono advisory",
       source: `${scalePath} and ${readme}`,
       file: m[1]!,
       symbol,
@@ -412,6 +558,7 @@ function buildSecTriage(root: string): SiteData["secTriage"] {
     },
     unverified: {
       title: `${reportId}, ${facts.title}`,
+      tab: "Unverified report",
       source: `${fixtures}/reports/${reportId}.md`,
       lane: label.expectedLane,
       pathsCited: facts.paths.length,
@@ -442,7 +589,12 @@ function activeRepos(file: ScaleFile): string[] {
   return file.perRepo.filter((r) => r.items.length > 0).map((r) => r.spec.repo);
 }
 
-function buildText(root: string, visual: SiteData["visual"]): Record<string, string> {
+function buildText(
+  root: string,
+  visual: SiteData["visual"],
+  supplyChain: SiteData["supplyChain"],
+  secTriage: SiteData["secTriage"],
+): Record<string, string> {
   const dd = readJson<ScaleFile & { totalPrs: number; cliErrors: number; failOpen: number }>(root, "eval/scale/docs-drift-results.json");
   const st = readJson<ScaleFile & { totalAdvisories: number; bouncedToReporter: number; errors: number }>(root, "eval/scale/sec-triage-results.json");
   const sc = readJson<ScaleFile & { totalPrs: number; jevScored: number; jevCleared: number; errors: number }>(root, "eval/scale/supply-chain-results.json");
@@ -455,7 +607,21 @@ function buildText(root: string, visual: SiteData["visual"]): Record<string, str
   const repos = new Set([...activeRepos(dd), ...activeRepos(st), ...activeRepos(sc)]);
   const items = dd.totalPrs + st.totalAdvisories + sc.totalPrs;
   const total = dd.totalCostUsd + st.totalCostUsd + sc.totalCostUsd;
+  // The demo frames' first titles and every tab label, so the page reads right before and after
+  // the data loads.
+  const first = visual.screens[0]!;
+  const labels: Record<string, string> = {
+    "visual.title": `${first.title}. ${first.change}`,
+    ...Object.fromEntries(visual.screens.map((s) => [`visual.tab.${s.id}`, s.tab])),
+    "supplyChain.title": supplyChain.risky.title,
+    "supplyChain.tab.risky": supplyChain.risky.tab,
+    "supplyChain.tab.clean": supplyChain.clean.tab,
+    "secTriage.title": secTriage.hono.title,
+    "secTriage.tab.hono": secTriage.hono.tab,
+    "secTriage.tab.unverified": secTriage.unverified.tab,
+  };
   return {
+    ...labels,
     "hero.spend": usd(total, 4),
     "hero.items": String(items),
     "hero.repos": String(repos.size),
@@ -491,12 +657,13 @@ function buildText(root: string, visual: SiteData["visual"]): Record<string, str
 
 export function buildSiteData(root: string, screens: readonly ScreenSpec[] = SCREENS): SiteData {
   const visual = buildVisual(root, screens);
+  const supplyChain = buildSupplyChain(root);
   const secTriage = buildSecTriage(root);
   return {
     $comment: "Generated by demo/site-data.ts from checked-in tool output. Run bun run site-data to update it, and don't edit it by hand.",
-    text: buildText(root, visual),
+    text: buildText(root, visual, supplyChain, secTriage),
     visual,
-    supplyChain: buildSupplyChain(root),
+    supplyChain,
     secTriage,
   };
 }
