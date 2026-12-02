@@ -37,6 +37,19 @@ inputs:
     description: Repo-relative paths to ignore, one per line.
     required: false
     default: ""
+  doc-globs:
+    description: >-
+      Extra repo-relative globs to treat as docs, one per line, such as site/**/*.html. Markdown
+      and HTML under docs/ are always read.
+    required: false
+    default: ""
+  asset-parity:
+    description: >-
+      Repo-relative path of a JSON manifest that lists copied doc assets, as {"copies": [{"source",
+      "target"}]}. The action reads it from the base commit, so a pull request can't edit or delete
+      its own parity rules. Each pair must match by SHA-256 at the pull request head.
+    required: false
+    default: ""
   fail-on:
     description: >-
       When to fail the step. Use never to only report, or error to fail when a deterministic
@@ -78,6 +91,8 @@ runs:
         REPO_DIR: ${{ inputs.repo }}
         BASE: ${{ inputs.base }}
         EXCLUDE: ${{ inputs.exclude }}
+        DOC_GLOBS: ${{ inputs.doc-globs }}
+        ASSET_PARITY: ${{ inputs.asset-parity }}
         FAIL_ON: ${{ inputs.fail-on }}
       run: |
         set -euo pipefail
@@ -106,7 +121,7 @@ runs:
         fi
         out="$RUNNER_TEMP/docs-drift"
         mkdir -p "$out"
-        rm -f "$out/report.json" "$out/report.md" "$out/pr.diff"
+        rm -f "$out/report.json" "$out/report.md" "$out/pr.diff" "$out/asset-parity.json"
         excludes=()
         while IFS= read -r path; do
           path="${path%$'\r'}"
@@ -122,6 +137,41 @@ runs:
         args=(check --deterministic-only --repo "$checkout" --diff "$out/pr.diff" "--fail-on=$FAIL_ON"
           --json "$out/report.json" --markdown "$out/report.md" --annotations)
         for path in ${excludes[@]+"${excludes[@]}"}; do args+=("--exclude=$path"); done
+        while IFS= read -r glob; do
+          glob="${glob%$'\r'}"
+          if [ -z "$glob" ]; then continue; fi
+          case "$glob" in
+            /* | -* | *..*)
+              echo "::error title=docs-drift::Each doc-globs line must be a repo-relative glob without .. segments."
+              exit 2
+              ;;
+          esac
+          args+=("--doc-glob=$glob")
+        done <<< "${DOC_GLOBS:-}"
+        # Parity rules come from the base commit, never from the checkout. The pull request controls
+        # the checkout, so reading the manifest there would let a PR delete or loosen the rules that
+        # check its own copies. The source and target files themselves are still read at the PR head.
+        # A PR can still edit a pull_request workflow that calls this action, so require this check
+        # in branch protection, or run the same manifest in the reusable stage 2 workflow, which
+        # always runs from the default branch.
+        if [ -n "${ASSET_PARITY:-}" ]; then
+          case "$ASSET_PARITY" in
+            *$'\n'* | *$'\r'* | /* | -* | :* | .. | ../* | */.. | */../*)
+              echo "::error title=docs-drift::asset-parity must be one repo-relative path."
+              exit 2
+              ;;
+          esac
+          if [ "$(git -C "$checkout" cat-file -t "${base_sha}:${ASSET_PARITY}" 2> /dev/null)" = "blob" ]; then
+            if [ "$(git -C "$checkout" cat-file -s "${base_sha}:${ASSET_PARITY}")" -gt 1048576 ]; then
+              echo "::error title=docs-drift::The asset-parity manifest is over 1 MB."
+              exit 2
+            fi
+            git -C "$checkout" cat-file blob "${base_sha}:${ASSET_PARITY}" > "$out/asset-parity.json"
+            args+=(--asset-parity "$out/asset-parity.json")
+          else
+            echo "::notice title=docs-drift::The asset-parity manifest isn't in the base commit yet, so parity checks start after it merges."
+          fi
+        fi
         # Bun runs from the pinned tool directory, so it never loads a bunfig.toml or .env file
         # from the pull request.
         cd "$tool"

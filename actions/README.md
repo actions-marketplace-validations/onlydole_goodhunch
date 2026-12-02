@@ -46,7 +46,7 @@ jobs:
       - uses: onlydole/goodhunch/actions/docs-drift-deterministic@<SHA>
 ```
 
-The action writes the checklist to the job summary, prints annotations on the diff, and sets two outputs. `has_errors` is `true` when a deterministic check found an error, and `report_path` is the JSON report on the runner. The action's inputs are `repo`, `base`, `exclude`, `fail-on`, and `bun-version`, and the defaults fit the workflow above.
+The action writes the checklist to the job summary, prints annotations on the diff, and sets two outputs. `has_errors` is `true` when a deterministic check found an error, and `report_path` is the JSON report on the runner. The action's inputs are `repo`, `base`, `exclude`, `doc-globs`, `asset-parity`, `fail-on`, and `bun-version`, and the defaults fit the workflow above. `doc-globs` takes one glob per line, such as `site/**/*.html`, for docs outside `docs/`. `asset-parity` names a manifest of copied doc assets, which the action reads from the base commit so a pull request can't edit or delete its own rules. The reusable stage 2 workflow takes the same two settings as `doc_globs` and `asset_parity`.
 
 Stage 2 adds the Jev checks. Save this as `.github/workflows/docs-drift-jev.yml` on your default branch.
 

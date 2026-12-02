@@ -13,7 +13,7 @@ import { renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
 import { createDocsDriftStubRunner } from "./stub.ts";
 import { evaluateTextDrift, type Thresholds } from "./text-drift.ts";
 import { evaluateVisualDrift } from "./visual-drift.ts";
-import { analyzeDeterministic } from "./deterministic.ts";
+import { analyzeDeterministic, type AssetParityRule } from "./deterministic.ts";
 
 const USAGE = `docs-drift: PR docs, AGENTS.md, and screenshot drift detector on TypeSafe AI's Jev
 
@@ -44,6 +44,9 @@ Options
   --fail-on <level>      never (default), error, or flag
   --max-candidates <n>   cap docs sent to Jev (default 25)
   --exclude <path>       ignore files under a repo-relative path, repeatable
+  --doc-glob <glob>      extra repo-relative doc glob (e.g. site/**/*.html), repeatable
+  --asset-parity <file>  JSON manifest declaring copied doc assets to verify by SHA-256
+  --max-html-docs <n>    cap HTML docs scanned (default 50), generated and minified HTML is skipped
   --concurrency <n>      parallel Jev calls (default 8)
 `;
 
@@ -55,6 +58,12 @@ function num(value: string | undefined, name: string, fallback: number): number 
   if (value === undefined) return fallback;
   const n = Number(value);
   if (!Number.isFinite(n)) throw new UsageError(`--${name} must be a number, got ${value}`);
+  return n;
+}
+
+function wholeNumber(value: string, name: string): number {
+  const n = num(value, name, 0);
+  if (!Number.isInteger(n) || n < 0) throw new UsageError(`--${name} must be a whole number, got ${value}`);
   return n;
 }
 
@@ -107,6 +116,43 @@ function shouldFail(report: DocsDriftReport, level: string): boolean {
   throw new UsageError(`--fail-on must be never, error, or flag, got ${level}`);
 }
 
+function loadAssetParityManifest(filePath: string): AssetParityRule[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+  } catch (err) {
+    throw new UsageError(`--asset-parity file ${filePath} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const entries = Array.isArray(raw)
+    ? raw
+    : typeof raw === "object" && raw !== null && Array.isArray((raw as { copies?: unknown }).copies)
+      ? (raw as { copies: unknown[] }).copies
+      : null;
+  if (entries === null) {
+    throw new UsageError(`--asset-parity file ${filePath} must be a JSON array or {"copies": [...]} of {source, target}`);
+  }
+  const rules: AssetParityRule[] = [];
+  for (const entry of entries) {
+    if (
+      typeof entry !== "object" ||
+      entry === null ||
+      typeof (entry as { source?: unknown }).source !== "string" ||
+      typeof (entry as { target?: unknown }).target !== "string"
+    ) {
+      throw new UsageError(`--asset-parity entry in ${filePath} must have string source and target fields`);
+    }
+    for (const path of [(entry as { source: string }).source, (entry as { target: string }).target]) {
+      // The analyzer skips paths it can't resolve inside the repo. Reject them here instead, so a
+      // typo can't quietly turn a parity rule off.
+      if (path.trim() === "" || /^[\\/]|^[a-z]:/i.test(path) || path.split(/[\\/]/).includes("..")) {
+        throw new UsageError(`--asset-parity path ${JSON.stringify(path)} in ${filePath} must be repo-relative without .. segments`);
+      }
+    }
+    rules.push({ source: (entry as { source: string }).source, target: (entry as { target: string }).target });
+  }
+  return rules;
+}
+
 async function commandCheck(argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
@@ -127,6 +173,9 @@ async function commandCheck(argv: string[]): Promise<number> {
       annotations: { type: "boolean" },
       "check-run": { type: "string" },
       exclude: { type: "string", multiple: true },
+      "doc-glob": { type: "string", multiple: true },
+      "asset-parity": { type: "string" },
+      "max-html-docs": { type: "string" },
       "fail-on": { type: "string", default: "never" },
       "max-candidates": { type: "string" },
       concurrency: { type: "string" },
@@ -153,12 +202,17 @@ async function commandCheck(argv: string[]): Promise<number> {
   const freshCaptures = freshRepo ? (p: string) => freshRepo.readBytes(p) : undefined;
 
   const exclude = values.exclude ?? [];
+  const docGlobs = values["doc-glob"];
+  const assetParity = values["asset-parity"] !== undefined ? loadAssetParityManifest(resolve(values["asset-parity"])) : undefined;
   const report = await runDocsDrift({
     diff: exclude.length === 0 ? diff : excludeFromDiff(parseUnifiedDiff(diff), exclude),
     repo: excludePaths(loadRepoSnapshot(repoDir), exclude),
     mode,
     ...(runner !== undefined ? { runner } : {}),
     ...(freshCaptures !== undefined ? { freshCaptures } : {}),
+    ...(docGlobs !== undefined && docGlobs.length > 0 ? { docGlobs } : {}),
+    ...(assetParity !== undefined ? { assetParity } : {}),
+    ...(values["max-html-docs"] !== undefined ? { maxHtmlDocs: wholeNumber(values["max-html-docs"], "max-html-docs") } : {}),
     thresholds: thresholdsFrom(values),
     xray: values.xray === true,
     maxCandidates: num(values["max-candidates"], "max-candidates", 25),

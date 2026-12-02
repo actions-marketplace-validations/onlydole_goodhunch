@@ -99,7 +99,9 @@ export function caseSamples(fixture: FixtureCase, report: DocsDriftReport): Repl
   const t = report.thresholds;
   const samples: ReplaySample[] = [];
   const errorDocs = new Set(
-    report.deterministic.findings.filter((f) => f.severity === "error" && f.doc !== null).map((f) => f.doc!),
+    report.deterministic.findings
+      .filter((f) => f.severity === "error" && f.doc !== null && f.kind !== "stale-copied-asset")
+      .map((f) => f.doc!),
   );
   for (const [doc, positive] of Object.entries(fixture.labels.text)) {
     let probability = 0;

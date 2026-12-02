@@ -160,6 +160,62 @@ describe("trusted docs-drift diff helper", () => {
     }
   });
 
+  test("the deterministic action reads asset parity rules from the base commit, not the PR", () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-drift-parity-"));
+    try {
+      const git = gitIn(root);
+      git("init", "-q", "-b", "main");
+      mkdirSync(join(root, "demo"));
+      mkdirSync(join(root, "docs"));
+      writeFileSync(join(root, "demo", "shot.png"), "capture v1\n");
+      writeFileSync(join(root, "docs", "shot.png"), "capture v1\n");
+      writeFileSync(join(root, "docs", "index.html"), '<!doctype html>\n<img src="shot.png" alt="Shot">\n');
+      writeFileSync(join(root, "parity.json"), JSON.stringify({ copies: [{ source: "demo/shot.png", target: "docs/shot.png" }] }));
+      git("add", "-A");
+      git("commit", "-qm", "base");
+      const base = git("rev-parse", "HEAD");
+      // The PR updates the capture, leaves the copy stale, and deletes the rule that would catch it.
+      writeFileSync(join(root, "demo", "shot.png"), "capture v2\n");
+      writeFileSync(join(root, "parity.json"), JSON.stringify({ copies: [] }));
+      git("add", "-A");
+      git("commit", "-qm", "update capture and drop the parity rule");
+      const action = Bun.YAML.parse(readFileSync(ACTION, "utf8")) as { runs: { steps: { id?: string; run?: string }[] } };
+      const script = action.runs.steps.find((s) => s.id === "check")?.run;
+      const temp = join(root, "runner-temp");
+      mkdirSync(temp);
+      const output = join(temp, "output.txt");
+      const run = spawnSync("bash", ["-c", script!], {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_ACTION_PATH: join(ACTION, ".."),
+          RUNNER_TEMP: temp,
+          GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+          GITHUB_OUTPUT: output,
+          REPO_DIR: ".",
+          BASE: base,
+          EXCLUDE: "runner-temp\n",
+          ASSET_PARITY: "parity.json",
+          DOC_GLOBS: "",
+          FAIL_ON: "error",
+        },
+      });
+      expect(run.status).toBe(1);
+      expect(readFileSync(output, "utf8")).toContain("has_errors=true");
+      expect(findingKinds(join(temp, "docs-drift", "report.json"))).toContain("stale-copied-asset:docs/index.html");
+
+      const traversal = spawnSync("bash", ["-c", script!], {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_ACTION_PATH: join(ACTION, ".."), RUNNER_TEMP: temp, GITHUB_STEP_SUMMARY: join(temp, "s.md"), GITHUB_OUTPUT: output, REPO_DIR: ".", BASE: base, EXCLUDE: "", ASSET_PARITY: "../parity.json", FAIL_ON: "never" },
+      });
+      expect(traversal.status).toBe(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("the deterministic action builds its diff with the trusted helper", () => {
     const action = readFileSync(ACTION, "utf8");
     expect(action).toContain('"$tool/.github/scripts/docs-drift-diff.sh" "$checkout" "$base_sha" "$head_sha"');

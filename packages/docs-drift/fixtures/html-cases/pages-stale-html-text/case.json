@@ -1,0 +1,12 @@
+{
+  "id": "pages-stale-html-text",
+  "project": "goodhunch-pages",
+  "title": "HTML docs keep removed flag and outdated default port and UI label",
+  "labels": {
+    "text": {
+      "docs/cli.html": true,
+      "docs/index.html": true
+    },
+    "visual": {}
+  }
+}

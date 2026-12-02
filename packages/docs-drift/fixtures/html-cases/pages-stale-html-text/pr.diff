@@ -1,0 +1,21 @@
+diff --git a/src/cli.ts b/src/cli.ts
+index 1111111..2222222 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,12 +1,12 @@
+ import { Command } from "commander";
+ 
+-export const DEFAULT_PORT = 8080;
++export const DEFAULT_PORT = 9090;
+ 
+ export function createCli() {
+   const program = new Command("quarry");
+-  program.command("build").option("--out-dir <dir>", "output directory");
++  program.command("build").option("--output <dir>", "output directory");
+   return program;
+ }
+ 
+ export function saveLabel() {
+-  return "Save settings";
++  return "Apply & Reload";
+ }

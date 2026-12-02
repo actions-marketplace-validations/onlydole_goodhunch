@@ -1,14 +1,50 @@
 import type { NamedChunk } from "@goodhunch/core";
+import { extractHtmlLinks, isHtmlDocPath, parseHtmlSections, splitHtmlSections } from "./html.ts";
 import type { RepoSnapshot } from "./repo.ts";
 
-export function isDocPath(path: string): boolean {
+export function matchDocGlob(path: string, pattern: string): boolean {
+  const normPath = path.replace(/^\.\/+/, "").replace(/^\/+/, "");
+  const normPattern = pattern.trim().replace(/^\.\/+/, "").replace(/^\/+/, "");
+  if (normPattern === "") return false;
+  let re = "^";
+  for (let i = 0; i < normPattern.length; ) {
+    const ch = normPattern[i]!;
+    if (ch === "*" && normPattern[i + 1] === "*") {
+      if (normPattern[i + 2] === "/") {
+        re += "(?:.*/)?";
+        i += 3;
+      } else {
+        re += ".*";
+        i += 2;
+      }
+      continue;
+    }
+    if (ch === "*") {
+      re += "[^/]*";
+      i++;
+      continue;
+    }
+    if (ch === "?") {
+      re += "[^/]";
+      i++;
+      continue;
+    }
+    re += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    i++;
+  }
+  re += "$";
+  return new RegExp(re, "i").test(normPath);
+}
+
+export function isDocPath(path: string, docGlobs?: readonly string[]): boolean {
   const parts = path.split("/");
   const dirs = parts.slice(0, -1);
   if (dirs.some((p) => /^(?:testdata|__tests__)$/i.test(p))) return false;
+  if (docGlobs !== undefined && docGlobs.some((glob) => matchDocGlob(path, glob))) return true;
   const base = parts.at(-1) ?? "";
   if (/^readme(?:\.[\w-]+)?\.mdx?$/i.test(base)) return true;
   if (/^(?:agents|contributing)\.md$/i.test(base)) return true;
-  return /\.mdx?$/i.test(base) && dirs.some((p) => p.toLowerCase() === "docs");
+  return /\.(?:mdx?|html?)$/i.test(base) && dirs.some((p) => p.toLowerCase() === "docs");
 }
 
 interface Fence {
@@ -205,6 +241,10 @@ export function extractLinks(content: string): DocLink[] {
     }
   });
   return links;
+}
+
+export function extractDocLinks(docPath: string, content: string): DocLink[] {
+  return isHtmlDocPath(docPath) ? extractHtmlLinks(content) : extractLinks(content);
 }
 
 export function isExternalTarget(target: string): boolean {
@@ -406,6 +446,7 @@ export interface DocSection {
 }
 
 export function parseDocSections(docPath: string, content: string): DocSection[] {
+  if (isHtmlDocPath(docPath)) return parseHtmlSections(docPath, content);
   const lines = content.split("\n");
   const mask = fencedLineMask(lines);
   const sections: DocSection[] = [];
@@ -545,6 +586,7 @@ export function windowSectionText(
 }
 
 export function splitSections(docPath: string, content: string, maxSections = 12): NamedChunk[] {
+  if (isHtmlDocPath(docPath)) return splitHtmlSections(docPath, content, maxSections);
   const lines = content.split("\n");
   const mask = fencedLineMask(lines);
   const sections: { id: string; lines: string[] }[] = [];

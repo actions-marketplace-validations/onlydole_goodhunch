@@ -1,5 +1,5 @@
 import { JEV_INPUT_USD_PER_MILLION, type JevCallMetadata, type JevRunner } from "@goodhunch/core";
-import { analyzeDeterministic, docsWithErrors, type DeterministicAnalysis } from "./deterministic.ts";
+import { analyzeDeterministic, docsWithErrors, type AssetParityRule, type DeterministicAnalysis } from "./deterministic.ts";
 import type { FileDiff } from "./diff.ts";
 import type { RepoSnapshot } from "./repo.ts";
 import { evaluateTextDriftBatch, type TextDriftInput, type TextDriftResult, type Thresholds } from "./text-drift.ts";
@@ -27,6 +27,9 @@ export interface DocsDriftOptions {
   readonly thresholds?: Thresholds;
   readonly xray?: boolean;
   readonly maxCandidates?: number;
+  readonly docGlobs?: readonly string[];
+  readonly assetParity?: readonly AssetParityRule[];
+  readonly maxHtmlDocs?: number;
   readonly concurrency?: number;
   readonly textTimeoutMs?: number;
   readonly visualTimeoutMs?: number;
@@ -81,7 +84,7 @@ export interface DocsDriftReport {
   };
   readonly deterministic: Pick<
     DeterministicAnalysis,
-    "codeFiles" | "identifiers" | "removedStrings" | "valueChanges" | "versionChanges" | "surfaceChanges" | "candidates" | "droppedCandidates" | "findings"
+    "codeFiles" | "identifiers" | "removedStrings" | "valueChanges" | "versionChanges" | "surfaceChanges" | "candidates" | "droppedCandidates" | "findings" | "skippedHtmlDocs"
   >;
   readonly text: readonly TextDriftResult[];
   readonly textSkipped: readonly SkippedText[];
@@ -169,8 +172,12 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
   const thresholds = options.thresholds ?? DEFAULT_THRESHOLDS;
   const analysis = analyzeDeterministic(options.diff, options.repo, {
     ...(options.maxCandidates !== undefined ? { maxCandidates: options.maxCandidates } : {}),
+    ...(options.docGlobs !== undefined ? { docGlobs: options.docGlobs } : {}),
+    ...(options.assetParity !== undefined ? { assetParity: options.assetParity } : {}),
+    ...(options.maxHtmlDocs !== undefined ? { maxHtmlDocs: options.maxHtmlDocs } : {}),
   });
   for (const doc of analysis.droppedCandidates) note(`candidate ${doc} dropped by maxCandidates`);
+  for (const skip of analysis.skippedHtmlDocs) note(`HTML doc ${skip.path} skipped (${skip.reason})`);
 
   const errorDocs = docsWithErrors(analysis);
   const textSkipped: SkippedText[] = [];
@@ -285,6 +292,7 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
       candidates: analysis.candidates,
       droppedCandidates: analysis.droppedCandidates,
       findings: analysis.findings,
+      skippedHtmlDocs: analysis.skippedHtmlDocs,
     },
     text,
     textSkipped,

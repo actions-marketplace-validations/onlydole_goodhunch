@@ -4,7 +4,9 @@ This page holds the full rules behind [`@goodhunch/docs-drift`](../README.md). T
 
 ## Which docs it reads
 
-docs-drift watches READMEs, `AGENTS.md`, `CONTRIBUTING.md`, and Markdown under `docs/`, skipping test fixture directories (`testdata/` and `__tests__/`). It keeps nested source directories named `build` (such as Go's `pkg/build/`), and only skips a top-level `build/` directory when it has no source or Markdown files directly inside. It builds the diff one of two ways. `--diff <file>` reads a unified diff from a file, or from stdin with `-`. `--base <ref>` runs `git diff --no-ext-diff --no-textconv --find-renames <ref>...HEAD` inside `--repo`.
+docs-drift watches READMEs, `AGENTS.md`, `CONTRIBUTING.md`, and Markdown and HTML (`.html` and `.htm`) under `docs/`, plus any file matching a `--doc-glob` pattern, skipping test fixture directories (`testdata/` and `__tests__/`). It keeps nested source directories named `build` (such as Go's `pkg/build/`), and only skips a top-level `build/` directory when it has no source or Markdown files directly inside. It builds the diff one of two ways. `--diff <file>` reads a unified diff from a file, or from stdin with `-`. `--base <ref>` runs `git diff --no-ext-diff --no-textconv --find-renames <ref>...HEAD` inside `--repo`.
+
+`--doc-glob <glob>` adds a repo-relative glob, where `*` matches within one path segment and `**/` matches any number of directories, and you can repeat it. Test fixture directories stay out even when a glob matches them.
 
 `--exclude <path>` ignores files under a repo-relative path, and you can repeat it. With `--base`, git leaves the path out before it pairs renames. With `--diff`, docs-drift drops the excluded entries itself, and a rename across the boundary keeps its in-scope side as a plain add or delete.
 
@@ -16,8 +18,21 @@ docs-drift watches READMEs, `AGENTS.md`, `CONTRIBUTING.md`, and Markdown under `
 | `missing-image` | error | `docs/ui.md:5` embeds `img/old-dashboard.png`, which the PR renamed to `docs/assets/dashboard.png`. |
 | `missing-link-target` | error | A line the PR added to a doc links to a relative file that doesn't exist at the PR head. |
 | `new-identifier-undocumented` | notice | The PR adds `--log-format` in a CLI definition and no doc mentions it. |
+| `stale-copied-asset` | error | `--asset-parity` declares `docs/assets/settings-after.png` a copy of `demo/ui-drift/fresh/docs/img/settings.png`, and their SHA-256 hashes differ, or one of the two files is missing. |
 
-A doc with at least one error-severity finding skips Jev, because plain code has proved the drift. Notices don't stop a doc from reaching Jev.
+A doc with at least one error-severity finding skips Jev, because plain code has proved the drift. Notices don't stop a doc from reaching Jev. A `stale-copied-asset` error is about an image file, not the doc's text, so it doesn't stop the doc that embeds the image from reaching Jev.
+
+### HTML docs
+
+For an HTML doc, docs-drift reads links from `<a href>` and image paths from `<img src>`, `<img srcset>`, `<picture>` and `<source>`, CSS `url()` in `<style>` blocks and `style` attributes, and quoted image paths in inline `<script>` blocks. It skips paths built at runtime, such as template strings with `${...}`. Text checks run on a plain text copy of the page that drops `<style>` and `<script>` bodies, turns `<h1>` through `<h6>` into Markdown headings, wraps `<code>` and `<pre>` in backticks, and keeps every line at its line number in the source file, so findings point at the real line. `<!-- docs-drift-ignore -->` works in HTML as it does in Markdown.
+
+Generated HTML gets skipped before any of that. A file with `<meta name="generator">` in its first 8 KB counts as site generator output, such as Sphinx, MkDocs, Hugo, Javadoc, or TypeDoc. A file of at least 2 KB whose average line runs past 500 characters counts as minified, and a file over 1 MB counts as too large. After those, docs-drift scans at most 50 HTML docs, the ones the PR changed first and the rest in path order, and `--max-html-docs` changes that cap. The JSON report lists every skipped file under `deterministic.skippedHtmlDocs`, the Markdown checklist lists the first 20 under **Skipped HTML docs**, and the run log names each one.
+
+### Asset parity
+
+`--asset-parity <file>` reads a manifest of copied assets, either a JSON array or `{"copies": [...]}`, where each entry has a repo-relative `source` and `target`. Every pair is read from the PR head and compared by SHA-256, without needing `--fresh`. A mismatch or a missing file is a `stale-copied-asset` error at the line of the first doc that embeds the target, or on the target path when no doc embeds it.
+
+Take the manifest from a commit the PR can't change. `actions/docs-drift-deterministic` reads its `asset-parity` input from the base commit, and the reusable stage 2 workflow reads its `asset_parity` input from the base branch tip. `publish` then checks that the tip still holds the same manifest before it posts. A PR that adds a manifest gets parity checks once the manifest merges.
 
 Link and image checks share one candidate resolver (`targetCandidatePaths`) between head-file lookups and PR deletion or rename matching. Both paths resolve targets against the repo and common static-site roots (`docs/`, `documentation/`, `site/content/`, `site/static/`, `public/`, `static/`), with `.md`, `.mdx`, `/index.md`, `/index.mdx`, `/_index.md`, and `/README.md` fallback for extensionless routes and site-root aliases. Unresolved root-relative site routes like `/docs/setup` or `/clients/cli` don't raise errors unless the PR deleted or renamed a matching file. Relative links are only reported when the PR added that line in the doc or deleted or renamed the target, so pre-existing broken links stay out of unrelated PRs. Put `<!-- docs-drift-ignore -->` on a line, or on the line above it, to silence a mention you want to keep, such as an upgrade note that names a removed flag on purpose.
 

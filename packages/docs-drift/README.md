@@ -1,6 +1,6 @@
 # @goodhunch/docs-drift
 
-A pull request renames `--out-dir` to `--output`, and `README.md:14` still shows `quarry build --out-dir public`. Another PR renames the save button on a settings page, and the screenshot in `docs/settings.md` still shows the old label. The PR diff shows the code change and leaves out the docs it made wrong. `docs-drift` reads the PR diff, checks `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, and Markdown under `docs/`, and compares the screenshots those docs embed against fresh captures of the same UI.
+A pull request renames `--out-dir` to `--output`, and `README.md:14` still shows `quarry build --out-dir public`. Another PR renames the save button on a settings page, and the screenshot in `docs/settings.md` still shows the old label. The PR diff shows the code change and leaves out the docs it made wrong. `docs-drift` reads the PR diff, checks `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, and Markdown and HTML under `docs/`, and compares the screenshots those docs embed against fresh captures of the same UI.
 
 Plain code does most of the work, and TypeSafe AI's Jev answers the questions plain code can't, each as a probability or a bounding box. The tool never posts model prose into GitHub threads. You get a Markdown checklist built from fixed templates, a JSON report, check annotations on the diff, and annotated screenshots.
 
@@ -80,6 +80,18 @@ On real repositories the picture is less tidy. Across 150 PRs from Context7, goo
 
 The `noul` answers in the live smoke run matched the screenshot changes, with layout shift at 0.98, changed label at 0.99, and truncated text at 0.08. The `box` answers were weaker. They came back wide, with confidence between 0.15 and 0.29, and the changed-label box covered the new banner and the panel title instead of the renamed button. Read overlay boxes as a hint about where to look.
 
+## HTML docs and copied assets
+
+docs-drift reads `.html` and `.htm` files under `docs/`, such as a GitHub Pages site, alongside Markdown. Add `--doc-glob` for HTML elsewhere, such as `--doc-glob 'site/**/*.html'`. For HTML it reads image paths from `<img>`, `srcset`, `<picture>` sources, CSS `url()`, and quoted image paths in inline scripts, and it reads headings and text with the same line numbers as the source file. Two HTML fixtures replay apart from the 13 default cases, so the default replay output stays the same.
+
+```sh
+bun packages/docs-drift/src/cli.ts replay --stub --fixtures packages/docs-drift/fixtures/html-cases
+```
+
+A site often copies screenshots out of the place they're captured, and a stale copy looks fine to every other check. `--asset-parity <file>` takes a JSON manifest of those copies, `{"copies": [{"source": "...", "target": "..."}]}`, and reports a `stale-copied-asset` error when a target's SHA-256 differs from its source or either file is missing. In CI, read the manifest from the base commit rather than the PR, so a PR can't delete or loosen the rules that check its own copies. The action and the reusable workflow both do that.
+
+Checked-in generated HTML, such as an API reference, could flood a run with thousands of pages. docs-drift skips HTML that a site generator marked with `<meta name="generator">`, minified HTML whose average line runs past 500 characters, and HTML over 1 MB. It then scans at most 50 HTML docs, docs the PR changed first, and `--max-html-docs` changes that cap. Every skipped file shows in the report under **Skipped HTML docs**.
+
 ## Run it in CI
 
 The GitHub Action runs in two stages, so code from a pull request never runs in a job that has the TypeSafe key.
@@ -119,6 +131,9 @@ docs-drift smoke  [--overlays <dir>]
 | `--fail-on <level>` | `never` by default, `error` for deterministic errors, or `flag` for Jev flags too |
 | `--max-candidates <n>` | Caps the docs sent to Jev, 25 by default |
 | `--exclude <path>` | Ignores files under a repo-relative path, and you can repeat it |
+| `--doc-glob <glob>` | Treats more files as docs, such as `site/**/*.html`, and you can repeat it |
+| `--asset-parity <file>` | Checks declared copies of doc assets against their sources by SHA-256 |
+| `--max-html-docs <n>` | Caps the HTML docs scanned, 50 by default |
 | `--concurrency <n>` | Caps parallel text checks, 8 by default |
 
 | Exit code | Meaning |
@@ -133,6 +148,7 @@ docs-drift smoke  [--overlays <dir>]
 - Without pixel-diff regions from two same-size PNGs, the layout and label checks keep their scores but get no box, because Jev would have nothing to compare against in the fresh image alone.
 - Identifier extraction recognizes explicit CLI flag definitions (`--flags` in `.option`, `parseArgs`, `add_argument`, `click.option`, Go `flag`, `pflag`, cobra, and `FlagSet` receivers, Rust clap `long`, argv checks, and shell `case`/`test`), statically resolvable array or object option registries that feed an option loop in the same package, product env accessors, config keys, package-scoped scripts, and public exports. Flags registered through dynamic or indirect variables (like `pathOpts.ExplicitFileFlag`) aren't extracted as literal flag names.
 - docs-drift reads shell scripts one line at a time and recognizes `case` arms and `[ "$1" = "--flag" ]` tests. Scripts that parse options with `getopt` long-option strings aren't recognized.
+- HTML support reads static markup. docs-drift skips HTML with a `<meta name="generator">` tag, HTML whose average line runs past 500 characters, and HTML over 1 MB, and it scans at most 50 HTML docs per run, docs the PR changed first. The report lists every skipped file. Pages that build their text at runtime from JSON or a framework bundle only expose their static text and image paths.
 - docs-drift doesn't capture screenshots. You supply fresh captures with `--fresh` or a stage 1 workflow step.
 - For fork PRs, GitHub doesn't say which PR a stage 1 run belongs to, so stage 2 needs exactly one open PR with that head commit.
 
