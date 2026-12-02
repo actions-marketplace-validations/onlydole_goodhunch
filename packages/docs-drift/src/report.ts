@@ -163,6 +163,7 @@ export function renderMarkdown(report: DocsDriftReport, options: MarkdownOptions
       minified: "minified",
       "too-large": "over 1 MB",
       cap: "past the HTML doc cap",
+      "unterminated-raw-text": "a style, script, or text-only element with no end tag",
       unreadable: "over 2 MB or not text",
       symlink: "a symbolic link, which docs-drift doesn't follow",
     };

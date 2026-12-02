@@ -7,6 +7,8 @@ import { analyzeDeterministic, normalizeRepoRelPath } from "../src/deterministic
 import { runDocsDrift } from "../src/pipeline.ts";
 import { loadRepoSnapshot, snapshotFromRecord, type RepoSnapshot } from "../src/repo.ts";
 import { renderCheckRun, renderMarkdown } from "../src/report.ts";
+import { extractHtmlText, htmlFloodReason } from "../src/html.ts";
+import { fileDiff } from "./helpers.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "html-cases", "pages-stale-image");
 
@@ -210,5 +212,39 @@ describe("the CLI log sink", () => {
     const line = formatLogLine("visual docs/a\r\n::error::x.png: Jev check failed open (100% busy)");
     expect(line).toBe("docs-drift: visual docs/a%0D%0A%3A:error%3A:x.png: Jev check failed open (100%25 busy)\n");
     expect(line.split("\n").length).toBe(2);
+  });
+});
+
+describe("raw text that never ends", () => {
+  const diff = fileDiff("src/server.ts", ["const port = process.env.APP_PORT;"], ["const port = 8080;"]);
+  const analyze = (html: string) => analyzeDeterministic(diff, snapshotFromRecord({ "docs/guide.html": html, "src/server.ts": "const port = 8080;\n" }));
+
+  test("a self-closed svg style starts no raw text, so the rest of the page is still read", () => {
+    const html = "<svg><style/></svg>\n<p>Set APP_PORT.</p>\n";
+    expect(extractHtmlText(html)).toContain("Set APP_PORT.");
+    const analysis = analyze(html);
+    expect(analysis.skippedDocs).toEqual([]);
+    expect(analysis.findings.map((f) => `${f.kind}:${f.subject}:${f.line}`)).toEqual(["removed-identifier-documented:APP_PORT:2"]);
+  });
+
+  test("a raw text or text-only element with no end tag skips the doc, so the check goes neutral", async () => {
+    for (const html of [
+      "<p>a</p>\n<style>p { color: red }\n<p>Set APP_PORT.</p>\n",
+      "<script>let x = 1;\n<p>Set APP_PORT.</p>\n",
+      "<textarea>\n<p>Set APP_PORT.</p>\n",
+      "<title>Guide\n<p>Set APP_PORT.</p>\n",
+      "<svg><style>\n<p>Set APP_PORT.</p>\n",
+    ]) {
+      expect(htmlFloodReason(html)).toBe("unterminated-raw-text");
+      expect(analyze(html).skippedDocs).toEqual([{ path: "docs/guide.html", reason: "unterminated-raw-text" }]);
+      const report = await runDocsDrift({ diff, repo: snapshotFromRecord({ "docs/guide.html": html }), mode: "deterministic-only" });
+      expect(renderCheckRun(report).conclusion).toBe("neutral");
+      expect(renderMarkdown(report)).toContain("`docs/guide.html` · a style, script, or text-only element with no end tag");
+    }
+  });
+
+  test("closed raw text and plaintext, which has no end tag, are scanned as usual", () => {
+    expect(htmlFloodReason("<style>p{}</style><script>1</script><textarea>t</textarea><svg><style>s</style></svg>\n")).toBeNull();
+    expect(htmlFloodReason("<p>a</p><plaintext>the rest\n")).toBeNull();
   });
 });

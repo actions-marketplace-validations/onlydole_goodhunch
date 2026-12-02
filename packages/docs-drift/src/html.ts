@@ -17,12 +17,13 @@ export const MINIFIED_AVG_LINE_CHARS = 500;
 const MINIFIED_MIN_BYTES = 2048;
 const GENERATOR_SCAN_CHARS = 8192;
 
-export type HtmlSkipReason = "generated" | "minified" | "too-large" | "cap";
+export type HtmlSkipReason = "generated" | "minified" | "too-large" | "cap" | "unterminated-raw-text";
 
 /**
- * Says why an HTML doc looks like generated output that docs-drift should not scan, or null.
- * A `<meta name="generator">` tag in the first 8 KB marks a site generator's output, such as
- * Sphinx, MkDocs, Hugo, Javadoc, or TypeDoc. A long average line marks minified HTML.
+ * Says why docs-drift should not scan an HTML doc, or null. A `<meta name="generator">` tag in the
+ * first 8 KB marks a site generator's output, such as Sphinx, MkDocs, Hugo, Javadoc, or TypeDoc. A
+ * long average line marks minified HTML. A style, script, or text-only element with no end tag would
+ * hide the rest of the page from either walker, so that doc is skipped rather than half read.
  */
 export function htmlFloodReason(content: string): Exclude<HtmlSkipReason, "cap"> | null {
   if (content.length > MAX_HTML_DOC_BYTES) return "too-large";
@@ -31,6 +32,7 @@ export function htmlFloodReason(content: string): Exclude<HtmlSkipReason, "cap">
     const lines = content.split("\n").length;
     if (content.length / lines > MINIFIED_AVG_LINE_CHARS) return "minified";
   }
+  if (!walkTags(content, { tag() {} }) || !htmlText(content).complete) return "unterminated-raw-text";
   return null;
 }
 
@@ -624,8 +626,11 @@ interface TagVisitor {
  * in an integration point such as `<foreignObject>`, it is a bogus comment that ends at the first `>`.
  * Text-only and raw text rules, and `<plaintext>`, apply only to HTML elements, so `<svg><title>`
  * holds markup and `<svg><plaintext>` is an ordinary element.
+ *
+ * Returns false when a style, script, or text-only element has no end tag, so the rest of the
+ * content went unread.
  */
-function walkTags(content: string, visit: TagVisitor): void {
+function walkTags(content: string, visit: TagVisitor): boolean {
   const findClose = closingTagFinder(content);
   const open = new OpenElements();
   const n = content.length;
@@ -686,11 +691,12 @@ function walkTags(content: string, visit: TagVisitor): void {
     const lazy = lazyTag(content, attrStart, tagEnd);
     const html = open.start(name, lazy.attr);
 
-    if (html && name === "plaintext") return;
+    if (html && name === "plaintext") return true;
     if (html && (name === "style" || name === "script" || TEXT_ONLY_TAGS.has(name))) {
       const closing = findClose(name, tagEnd + 1);
-      if (name === "style" || name === "script") visit.rawText?.(name, tagEnd + 1, closing?.closeStart ?? n, false);
-      i = textStart = closing?.closeEnd ?? n;
+      if (closing === null) return false;
+      if (name === "style" || name === "script") visit.rawText?.(name, tagEnd + 1, closing.closeStart, false);
+      i = textStart = closing.closeEnd;
       continue;
     }
 
@@ -699,6 +705,7 @@ function walkTags(content: string, visit: TagVisitor): void {
     i = textStart = tagEnd + 1;
   }
   flushText(n);
+  return true;
 }
 
 function hasGeneratorMeta(head: string): boolean {
@@ -824,9 +831,15 @@ function stripTagsPreserveLines(fragment: string): string {
  * exact same 1-based line number as the original HTML file.
  */
 export function extractHtmlText(content: string): string {
+  return htmlText(content).text;
+}
+
+/** The text `extractHtmlText` returns, and false for `complete` when a style or script has no end tag. */
+function htmlText(content: string): { readonly text: string; readonly complete: boolean } {
   const findClose = closingTagFinder(content);
   const open = new OpenElements();
   const parts: string[] = [];
+  let complete = true;
   let i = 0;
   const n = content.length;
 
@@ -894,8 +907,10 @@ export function extractHtmlText(content: string): string {
       break;
     }
 
-    if (tag === "style" || tag === "script") {
+    // A self-closed svg or math style or script is empty, so only an open one starts raw text here.
+    if ((tag === "style" || tag === "script") && (html || !lazy.tag().selfClosing)) {
       const closing = findClose(tag, tagEnd + 1);
+      if (closing === null) complete = false;
       const endIdx = closing?.closeEnd ?? n;
       parts.push(newlinesOnly(content.slice(i, endIdx)));
       i = endIdx;
@@ -958,11 +973,12 @@ export function extractHtmlText(content: string): string {
     i = tagEnd + 1;
   }
 
-  return parts
+  const text = parts
     .join("")
     .split("\n")
     .map((line) => line.replace(/[ \t]+/g, " ").trim())
     .join("\n");
+  return { text, complete };
 }
 
 function slugify(heading: string): string {
