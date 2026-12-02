@@ -1,5 +1,5 @@
 import type { NoulQuestion } from "@typesafe-ai/sdk";
-import type { JevRunner, JevRunnerOptions } from "./client.ts";
+import { evaluateSafely, type JevRunner, type JevRunnerOptions } from "./client.ts";
 
 export interface NamedChunk {
   readonly id: string;
@@ -31,7 +31,8 @@ export async function runChunkAblation(params: {
   const { runner, chunks, question, model, separator = "\n\n", runnerOptions } = params;
   const fullState = chunks.map((c) => c.text).join(separator);
 
-  const baseline = await runner.evaluate(
+  const baseline = await evaluateSafely(
+    runner,
     {
       state: fullState,
       questions: { target: question },
@@ -53,7 +54,8 @@ export async function runChunkAblation(params: {
         .map((candidate) => candidate.text)
         .join(separator);
 
-      const outcome = await runner.evaluate(
+      const outcome = await evaluateSafely(
+        runner,
         {
           state: reducedState.length > 0 ? reducedState : "(empty)",
           questions: { target: question },

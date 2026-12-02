@@ -48,6 +48,34 @@ export interface JevRunner {
   ): Promise<JevRunOutcome<Q>>;
 }
 
+/**
+ * Calls `runner.evaluate` and turns a rejected promise, a synchronous throw, or a missing outcome
+ * into a failed outcome. Each caller then applies its own failure policy, so an injected runner
+ * that rejects can't skip routing.
+ */
+export async function evaluateSafely<Q extends Questions>(
+  runner: JevRunner,
+  request: SystemOneRequest<Q>,
+  options?: JevRunnerOptions,
+): Promise<JevRunOutcome<Q>> {
+  const start = performance.now();
+  const failure = (error: string): JevRunFailure => ({
+    ok: false,
+    error,
+    status: undefined,
+    latencyMs: Math.round(performance.now() - start),
+  });
+  try {
+    const outcome: unknown = await runner.evaluate(request, options);
+    if (typeof outcome !== "object" || outcome === null || typeof (outcome as { ok?: unknown }).ok !== "boolean") {
+      return failure("Jev runner returned no outcome");
+    }
+    return outcome as JevRunOutcome<Q>;
+  } catch (err) {
+    return failure(`Jev runner threw (${err instanceof Error ? err.message : String(err)})`);
+  }
+}
+
 export function estimateJevCostUsd(inputTokens: number | null): number | null {
   if (inputTokens === null || !Number.isFinite(inputTokens) || inputTokens < 0) {
     return null;

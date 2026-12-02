@@ -2,6 +2,7 @@ import {
   box,
   decideBand,
   decideOnFailure,
+  evaluateSafely,
   image,
   noul,
   withAssets,
@@ -304,7 +305,7 @@ export async function evaluateVisualDrift(input: VisualDriftInput, options: Visu
 
   const model = options.model ?? VISUAL_MODEL;
   const runnerOptions = { enableImages: true, timeoutMs: options.timeoutMs ?? 30_000 };
-  const outcome = await options.runner.evaluate(buildVisualCheckRequest(input, model), runnerOptions);
+  const outcome = await evaluateSafely(options.runner, buildVisualCheckRequest(input, model), runnerOptions);
   if (!outcome.ok) {
     const error = outcome.status !== undefined ? `HTTP ${outcome.status}: ${outcome.error}` : outcome.error;
     options.log?.(`visual ${input.imagePath}: Jev check failed open (${error})`);
@@ -357,7 +358,7 @@ export async function evaluateVisualDrift(input: VisualDriftInput, options: Visu
   let boxError: string | null = null;
   let boxLatency = 0;
   if (needBoxes.length > 0) {
-    const boxOutcome = await options.runner.evaluate(buildBoxRequest(input.fresh, needBoxes, diff, model), runnerOptions);
+    const boxOutcome = await evaluateSafely(options.runner, buildBoxRequest(input.fresh, needBoxes, diff, model), runnerOptions);
     boxLatency = boxOutcome.ok ? boxOutcome.meta.latencyMs : boxOutcome.latencyMs;
     if (boxOutcome.ok) {
       boxMeta = boxOutcome.meta;
