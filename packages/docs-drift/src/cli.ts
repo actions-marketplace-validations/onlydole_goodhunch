@@ -16,7 +16,7 @@ import {
 import { parseUnifiedDiff, type FileDiff } from "./diff.ts";
 import { addSymlinks, excludePaths, isExcluded, loadRepoSnapshot } from "./repo.ts";
 import { DEFAULT_FIXTURES_DIR, formatReplay, loadFixtureCase, loadFixtureCases, runReplay } from "./replay.ts";
-import { escapeData, renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
+import { escapeData, neutralizeWorkflowCommands, renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
 import { createDocsDriftStubRunner } from "./stub.ts";
 import { evaluateTextDrift, type Thresholds } from "./text-drift.ts";
 import { evaluateVisualDrift } from "./visual-drift.ts";
@@ -95,10 +95,12 @@ function resolveMode(values: { stub?: boolean; "deterministic-only"?: boolean })
   return { mode: "live", runner: createLiveJevRunner() };
 }
 
-// Messages carry repo paths and arguments. Escaping line breaks keeps any of them from starting
-// a new log line that the Actions runner would read as a workflow command.
-export const formatLogLine = (message: string) => `docs-drift: ${escapeData(message)}\n`;
+// Messages carry repo paths and arguments. Escaping line breaks keeps any of them from starting a new
+// log line, and breaking `##[` and `::` keeps the Actions runner from reading a command mid-line.
+export const formatLogLine = (message: string) => `docs-drift: ${neutralizeWorkflowCommands(escapeData(message))}\n`;
 const log = (message: string) => process.stderr.write(formatLogLine(message));
+/** Writes a report that carries repo text to stdout, with every workflow command marker broken. */
+const writeReport = (text: string) => process.stdout.write(neutralizeWorkflowCommands(text));
 
 function writeOut(path: string, content: string | Uint8Array) {
   mkdirSync(dirname(resolve(path)), { recursive: true });
@@ -284,7 +286,7 @@ async function commandCheck(argv: string[]): Promise<number> {
   if (values.markdown !== undefined) writeOut(values.markdown, markdown);
   if (values["check-run"] !== undefined) writeOut(values["check-run"], `${JSON.stringify(renderCheckRun(report), null, 2)}\n`);
   if (values.annotations === true) for (const line of renderAnnotations(report)) process.stdout.write(`${line}\n`);
-  if (values.json === undefined && values.markdown === undefined && values.annotations !== true && values["check-run"] === undefined) process.stdout.write(markdown);
+  if (values.json === undefined && values.markdown === undefined && values.annotations !== true && values["check-run"] === undefined) writeReport(markdown);
   return shouldFail(report, values["fail-on"]!) ? 1 : 0;
 }
 
@@ -314,7 +316,7 @@ async function commandReplay(argv: string[]): Promise<number> {
     xray: values.xray === true,
     log,
   });
-  process.stdout.write(formatReplay(result));
+  writeReport(formatReplay(result));
   if (values.json !== undefined) writeOut(values.json, `${JSON.stringify(result, null, 2)}\n`);
   if (values.overlays !== undefined) {
     for (const fixture of cases) {
@@ -378,7 +380,7 @@ async function commandSmoke(argv: string[]): Promise<number> {
       (c) => `  ${c.key.padEnd(20)} p ${c.probability.toFixed(3)}  ${c.decision.band}${c.box ? `  box ${JSON.stringify(c.box)} confidence ${c.boxConfidence ?? "null"}` : ""}`,
     ),
   ];
-  process.stdout.write(`${lines.join("\n")}\n`);
+  writeReport(`${lines.join("\n")}\n`);
   if (values.overlays !== undefined) {
     for (const w of writeVisualArtifacts([visual], (p) => fixture.fresh!.readBytes(p), values.overlays, { png: true, caption: "live smoke", log })) {
       log(`wrote ${w.svg} and ${w.png}`);

@@ -180,7 +180,7 @@ describe("logs never pass a repo-controlled line break through", () => {
       expect(code).toBe(0);
       expect(stderr).toContain("skipped (unreadable)");
       for (const line of stderr.split("\n")) expect(line.startsWith("::")).toBe(false);
-      expect(stderr).toContain(`doc ${JSON.stringify(injected)} skipped (unreadable)`);
+      expect(stderr).toContain(formatLogLine(`doc ${JSON.stringify(injected)} skipped (unreadable)`));
     });
   });
 
@@ -206,7 +206,7 @@ describe("logs never pass a repo-controlled line break through", () => {
 describe("the CLI log sink", () => {
   test("keeps every message on one line, whatever path it carries", () => {
     const line = formatLogLine("visual docs/a\r\n::error::x.png: Jev check failed open (100% busy)");
-    expect(line).toBe("docs-drift: visual docs/a%0D%0A::error::x.png: Jev check failed open (100%25 busy)\n");
+    expect(line).toBe("docs-drift: visual docs/a%0D%0A%3A:error%3A:x.png: Jev check failed open (100%25 busy)\n");
     expect(line.split("\n").length).toBe(2);
   });
 });
