@@ -79,6 +79,8 @@ export interface VisualDriftInput {
   readonly imagePath: string;
   readonly stored: Uint8Array;
   readonly fresh: Uint8Array;
+  /** The result of `analyzeScreenshotPair` with default pixel options, when the caller already ran it. */
+  readonly deterministic?: VisualDeterministic;
 }
 
 export interface VisualDriftOptions {
@@ -170,6 +172,16 @@ export function pairNeedsJev(deterministic: VisualDeterministic, noiseRatio = DE
   if (deterministic.invalid !== null || deterministic.identical) return false;
   const diff = deterministic.pixelDiff;
   return !(diff !== null && diff.sameDimensions && diff.changedRatio <= noiseRatio);
+}
+
+/** Pixels the deterministic comparison of a pair decodes, read from the PNG headers alone. */
+export function screenshotPairPixels(input: Pick<VisualDriftInput, "stored" | "fresh">): number {
+  let pixels = 0;
+  for (const bytes of [input.stored, input.fresh]) {
+    const size = readImageSize(bytes);
+    if (size?.format === "png") pixels += size.width * size.height;
+  }
+  return pixels;
 }
 
 export function analyzeScreenshotPair(input: VisualDriftInput, options: Pick<VisualDriftOptions, "pixel"> = {}): VisualDeterministic {
@@ -291,7 +303,8 @@ function unchanged(input: VisualDriftInput, deterministic: VisualDeterministic, 
 
 /** Compares a stored doc screenshot with a fresh capture. Advisory, so Jev errors fail open. */
 export async function evaluateVisualDrift(input: VisualDriftInput, options: VisualDriftOptions): Promise<VisualDriftResult> {
-  const deterministic = analyzeScreenshotPair(input, options);
+  const deterministic =
+    input.deterministic !== undefined && options.pixel === undefined ? input.deterministic : analyzeScreenshotPair(input, options);
   if (deterministic.invalid !== null) {
     const error = deterministic.invalid;
     options.log?.(`visual ${input.imagePath}: ${error}`);

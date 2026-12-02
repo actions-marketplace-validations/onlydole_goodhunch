@@ -196,7 +196,7 @@ Stage 1 of docs-drift sends nothing. The other jobs call `api.typesafe.ai` with 
 
 | Tool | Sent | Stays on the runner |
 | --- | --- | --- |
-| docs-drift, stage 2 | For each candidate doc, the matched Markdown sections and structured records of the change. For up to 25 changed screenshots, the stored image and the fresh capture. | Docs with no matched section, the raw diff, screenshots whose pixels match, and screenshots past the first 25, which the report lists as `over-limit`. |
+| docs-drift, stage 2 | For each candidate doc, the matched Markdown sections and structured records of the change. For up to 25 changed screenshots, the stored image and the fresh capture. | Docs with no matched section, the raw diff, screenshots whose pixels match, and screenshots past the first 25 changed ones or past the 400 million pixel comparison budget, which the report lists as `over-limit`. |
 | sec-triage | The report's title, summary, reproduction, and observed output, the out-of-scope items from `SECURITY.md`, and the code windows the report cites. | Code the report doesn't cite, and the rest of the repository. |
 | supply-chain | Structured facts about the bump and up to 120,000 characters of diff hunks from the pull request, the bumped package tarballs, and verified Action source diffs. | Benign lockfile hunks, and hunks past the budget, which send the pull request to a person. |
 

@@ -7,6 +7,7 @@ import {
   analyzeScreenshotPair,
   evaluateVisualDriftBatch,
   pairNeedsJev,
+  screenshotPairPixels,
   type VisualDriftInput,
   type VisualDriftResult,
 } from "./visual-drift.ts";
@@ -30,6 +31,10 @@ export interface DocsDriftOptions {
   readonly maxCandidates?: number;
   /** The most screenshot pairs sent to Jev for one pull request. Defaults to `MAX_SCREENSHOTS`. */
   readonly maxScreenshots?: number;
+  /** The most screenshot pixels decoded for the deterministic comparison. Defaults to `MAX_SCREENSHOT_PIXELS`. */
+  readonly maxScreenshotPixels?: number;
+  /** The most screenshot pairs compared deterministically. Defaults to `MAX_ANALYZED_SCREENSHOTS`. */
+  readonly maxAnalyzedScreenshots?: number;
   readonly concurrency?: number;
   readonly textTimeoutMs?: number;
   readonly visualTimeoutMs?: number;
@@ -43,6 +48,13 @@ export interface SkippedText {
 
 export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
 export const MAX_SCREENSHOTS = 25;
+/** About 96 full-HD pairs fit, or five pairs at the PNG decoder's own 40 million pixel limit. */
+export const MAX_SCREENSHOT_PIXELS = 400_000_000;
+export const MAX_ANALYZED_SCREENSHOTS = 200;
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && Buffer.compare(a, b) === 0;
+}
 
 export interface SkippedVisual {
   readonly doc: string;
@@ -198,8 +210,12 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
   const visualSkipped: SkippedVisual[] = [];
   const visualInputs: VisualDriftInput[] = [];
   const maxScreenshots = options.maxScreenshots ?? MAX_SCREENSHOTS;
+  const maxPixels = options.maxScreenshotPixels ?? MAX_SCREENSHOT_PIXELS;
+  const maxAnalyzed = options.maxAnalyzedScreenshots ?? MAX_ANALYZED_SCREENSHOTS;
   const seenImages = new Set<string>();
   let jevBound = 0;
+  let pixelsAnalyzed = 0;
+  let pairsAnalyzed = 0;
   for (const ref of analysis.screenshots) {
     if (seenImages.has(ref.imagePath)) continue;
     seenImages.add(ref.imagePath);
@@ -216,17 +232,27 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
       visualSkipped.push({ ...ref, reason: "too-large", changedRatio: null });
       continue;
     }
-    const input: VisualDriftInput = { doc: ref.doc, line: ref.line, imagePath: ref.imagePath, stored, fresh };
-    // The cap counts only pairs that still need Jev, so unchanged pairs can't crowd out changed ones.
-    if (pairNeedsJev(analyzeScreenshotPair(input))) {
-      if (jevBound >= maxScreenshots) {
-        visualSkipped.push({ ...ref, reason: "over-limit", changedRatio: null });
-        note(`screenshot ${ref.imagePath} dropped by maxScreenshots`);
-        continue;
-      }
-      jevBound += 1;
+    // The Jev cap counts only pairs that still need Jev, so unchanged pairs can't crowd out changed
+    // ones. Once it is full, only a byte-identical pair can still come out unchanged, so any other
+    // pair is dropped before it is decoded.
+    if (jevBound >= maxScreenshots && !sameBytes(stored, fresh)) {
+      visualSkipped.push({ ...ref, reason: "over-limit", changedRatio: null });
+      note(`screenshot ${ref.imagePath} dropped by maxScreenshots`);
+      continue;
     }
-    visualInputs.push(input);
+    // A separate budget bounds the decoding itself, counted from the PNG headers before any pixel is read.
+    const pixels = screenshotPairPixels({ stored, fresh });
+    if (pairsAnalyzed >= maxAnalyzed || pixelsAnalyzed + pixels > maxPixels) {
+      visualSkipped.push({ ...ref, reason: "over-limit", changedRatio: null });
+      note(`screenshot ${ref.imagePath} dropped by the deterministic image budget`);
+      continue;
+    }
+    pairsAnalyzed += 1;
+    pixelsAnalyzed += pixels;
+    const pair = { doc: ref.doc, line: ref.line, imagePath: ref.imagePath, stored, fresh };
+    const deterministic = analyzeScreenshotPair(pair);
+    if (pairNeedsJev(deterministic)) jevBound += 1;
+    visualInputs.push({ ...pair, deterministic });
   }
 
   let text: TextDriftResult[];
@@ -236,7 +262,7 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
     text = textInputs.map(skippedText);
     visual = [];
     for (const input of visualInputs) {
-      const det = analyzeScreenshotPair(input);
+      const det = input.deterministic ?? analyzeScreenshotPair(input);
       const changedRatio = det.identical ? 0 : (det.pixelDiff?.changedRatio ?? null);
       if (changedRatio === 0) continue;
       visualSkipped.push({ doc: input.doc, line: input.line, imagePath: input.imagePath, reason: "jev-not-run", changedRatio });
