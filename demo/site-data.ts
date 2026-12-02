@@ -149,7 +149,10 @@ interface CaptureCase {
   readonly before: string;
   readonly after: string;
   readonly pageBackground: string;
-  /** The capture script source, which holds the stylesheet every case renders with. */
+  /**
+   * Every CSS the after page renders with. That is the capture script's BASE_CSS, the extra CSS the
+   * case passes to renderPage, and any `<style>` element in the after HTML.
+   */
   readonly stylesheet: string;
 }
 
@@ -166,6 +169,42 @@ function templateAfter(block: string, marker: string, caseId: string): string {
   return decodeCaptureHtml(block.slice(open + 1, close));
 }
 
+/** The text of the string literal that starts at `source[open]`, or null when there is none. */
+function literalAt(source: string, open: number): string | null {
+  const quote = source[open];
+  if (quote !== "`" && quote !== '"' && quote !== "'") return null;
+  const close = source.indexOf(quote, open + 1);
+  return close === -1 ? null : source.slice(open + 1, close);
+}
+
+/**
+ * The CSS the after page renders with. The extra CSS argument of the after renderPage call has to be
+ * a plain literal, and the after HTML can't interpolate anything, so no CSS escapes the check.
+ */
+function afterStylesheet(source: string, block: string, after: string, caseId: string): string {
+  const baseAt = source.indexOf("const BASE_CSS = `");
+  const base = baseAt === -1 ? null : literalAt(source, baseAt + "const BASE_CSS = ".length);
+  if (base === null || base.includes("${")) throw new Error(`${CAPTURE_SCRIPT} no longer has a plain BASE_CSS template`);
+  const call = block.indexOf("afterHtml:");
+  const open = block.indexOf("`", call);
+  const close = block.indexOf("`", open + 1);
+  if (block.slice(open, close).includes("${")) throw new Error(`${CAPTURE_SCRIPT} case ${caseId} interpolates into its after HTML`);
+  let k = close + 1;
+  while (/\s/.test(block[k] ?? "")) k++;
+  const sheets = [base];
+  if (block[k] === ",") {
+    k++;
+    while (/\s/.test(block[k] ?? "")) k++;
+    if (block[k] !== ")") {
+      const extra = literalAt(block, k);
+      if (extra === null || extra.includes("${")) throw new Error(`${CAPTURE_SCRIPT} case ${caseId} passes extra CSS that isn't a plain literal`);
+      sheets.push(extra);
+    }
+  }
+  for (const m of after.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) sheets.push(m[1]!);
+  return sheets.join("\n");
+}
+
 function readCaptureCase(root: string, caseId: string): CaptureCase {
   const source = readText(root, CAPTURE_SCRIPT);
   const start = source.indexOf(`id: "${caseId}"`);
@@ -174,11 +213,12 @@ function readCaptureCase(root: string, caseId: string): CaptureCase {
   const block = source.slice(start, end === -1 ? undefined : end);
   const pageBackground = source.match(/\bbody \{[^}]*?background: (#[0-9a-f]{6});/i)?.[1];
   if (pageBackground === undefined) throw new Error(`${CAPTURE_SCRIPT} no longer sets a body background`);
+  const after = templateAfter(block, "afterHtml:", caseId);
   return {
     before: templateAfter(block, "beforeHtml:", caseId),
-    after: templateAfter(block, "afterHtml:", caseId),
+    after,
     pageBackground,
-    stylesheet: source,
+    stylesheet: afterStylesheet(source, block, after, caseId),
   };
 }
 
@@ -196,6 +236,98 @@ export function contrastRatio(a: string, b: string): number {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 }
+
+interface CssRule {
+  readonly selectors: readonly string[];
+  readonly body: string;
+}
+
+/**
+ * Every style rule in a stylesheet, with the declarations written directly in its block. Rules
+ * inside at-rules such as `@media` count, and a nested rule is its own rule with a relative selector.
+ */
+function cssRules(css: string): CssRule[] {
+  let text = "";
+  for (let i = 0; i < css.length; ) {
+    const open = css.indexOf("/*", i);
+    if (open === -1) {
+      text += css.slice(i);
+      break;
+    }
+    text += `${css.slice(i, open)} `;
+    const close = css.indexOf("*/", open + 2);
+    i = close === -1 ? css.length : close + 2;
+  }
+  const rules: CssRule[] = [];
+  const stack: { prelude: string; body: string; from: number }[] = [];
+  let boundary = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "{") {
+      const parent = stack.at(-1);
+      if (parent !== undefined) parent.body += text.slice(parent.from, boundary);
+      stack.push({ prelude: text.slice(boundary, i).trim(), body: "", from: i + 1 });
+      boundary = i + 1;
+    } else if (ch === "}") {
+      const block = stack.pop();
+      if (block !== undefined) {
+        block.body += text.slice(block.from, i);
+        if (!block.prelude.startsWith("@")) rules.push({ selectors: splitTopLevel(block.prelude, ","), body: block.body });
+      }
+      const parent = stack.at(-1);
+      if (parent !== undefined) parent.from = i + 1;
+      boundary = i + 1;
+    } else if (ch === ";") {
+      boundary = i + 1;
+    }
+  }
+  return rules;
+}
+
+/** Splits on `separator` outside parentheses and brackets. */
+function splitTopLevel(text: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "(" || ch === "[") depth++;
+    else if ((ch === ")" || ch === "]") && depth > 0) depth--;
+    else if (ch === separator && depth === 0) {
+      parts.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start).trim());
+  return parts.filter((p) => p !== "");
+}
+
+/**
+ * Whether a selector could match a `<button>` with only the class `cls`. Only what plainly rules the
+ * button out counts against it, which is a subject type other than `button` or a class it doesn't
+ * have. Ids, attributes, pseudo-classes, combinators, and anything unparsed count as a possible match.
+ */
+function mayMatchButton(selector: string, cls: string): boolean {
+  let flat = "";
+  let depth = 0;
+  for (const ch of selector) {
+    if (ch === "(" || ch === "[") depth++;
+    if (depth === 0) flat += ch;
+    if ((ch === ")" || ch === "]") && depth > 0) depth--;
+  }
+  const subject = flat.trim().split(/\s*[>+~]\s*|\s+/).at(-1) ?? "";
+  const type = /^(?:[\w-]*\|)?([a-zA-Z][\w-]*)/.exec(subject)?.[1];
+  if (type !== undefined && type.toLowerCase() !== "button") return false;
+  return [...subject.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].every((m) => m[1] === cls);
+}
+
+/**
+ * Properties that change whether the label fits. Width and its logical forms, overflow, wrapping,
+ * text overflow, font size and spacing, flex sizing, display, and the `all` reset each can widen
+ * the box or shrink the text.
+ */
+const LAYOUT_PROPERTY_RE =
+  /^(?:(?:min-|max-)?(?:width|inline-size)|overflow(?:-x|-y|-inline|-block)?|white-space(?:-collapse)?|text-wrap(?:-mode)?|text-overflow|font(?:-size|-family|-stretch|-size-adjust)?|letter-spacing|word-spacing|flex(?:-basis|-grow)?|display|all)$/;
 
 /** CSS declarations from `name: value;` text, lowercased, where a later declaration wins. */
 function declarations(css: string): Map<string, string> {
@@ -224,15 +356,28 @@ function minLabelWidth(label: string, fontSize: number): number {
 
 /**
  * Why the after HTML doesn't clip the button labeled `label`, or null when it does. The button's
- * class rule and inline style must give a fixed pixel width, no min-width above it, hidden overflow,
- * no wrapping, and no ellipsis, and its content box must be narrower than the label can render.
+ * class rules and inline style must give a fixed pixel width, no min-width above it, hidden overflow,
+ * no wrapping, and no ellipsis, and its content box must be narrower than the label can render. Any
+ * other rule that could match the button and sets a layout property voids the claim, whatever its
+ * specificity, so a rule this check can't rank never leaves a false caption.
  */
 function clipFailure(capture: CaptureCase, label: string): string | null {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const button = new RegExp(`<button class="([\\w-]+)"(?: style="([^"]*)")?>${escaped}</button>`).exec(capture.after);
   if (button === null) return "no button with that label";
-  const rule = new RegExp(`\\.${button[1]}\\s*\\{([^}]*)\\}`).exec(capture.stylesheet)?.[1] ?? "";
-  const css = new Map([...declarations(rule), ...declarations(button[2] ?? "")]);
+  const cls = button[1]!;
+  const own: string[] = [];
+  for (const rule of cssRules(capture.stylesheet)) {
+    if (rule.selectors.length === 1 && rule.selectors[0] === `.${cls}`) {
+      own.push(rule.body);
+      continue;
+    }
+    const reaching = rule.selectors.find((selector) => mayMatchButton(selector, cls));
+    if (reaching === undefined) continue;
+    const property = [...declarations(rule.body).keys()].find((p) => LAYOUT_PROPERTY_RE.test(p));
+    if (property !== undefined) return `the rule for ${reaching} sets ${property}`;
+  }
+  const css = new Map([...own.flatMap((body) => [...declarations(body)]), ...declarations(button[2] ?? "")]);
   const width = pixels(css.get("width"));
   if (width === null) return "no fixed pixel width";
   const minWidth = css.get("min-width");
@@ -242,12 +387,9 @@ function clipFailure(capture: CaptureCase, label: string): string | null {
   if ((css.get("text-overflow") ?? "clip") !== "clip") return "the label ends in an ellipsis";
   const fontSize = pixels(css.get("font-size"));
   if (fontSize === null) return "no pixel font size";
-  const padding = (css.get("padding") ?? "0px").split(/\s+/).map((v) => pixels(v) ?? 0);
-  const left = pixels(css.get("padding-left")) ?? padding[padding.length === 4 ? 3 : 1] ?? padding[0]!;
-  const right = pixels(css.get("padding-right")) ?? padding[1] ?? padding[0]!;
-  const borderBox = (css.get("box-sizing") ?? (/\*\s*\{[^}]*box-sizing:\s*border-box/.test(capture.stylesheet) ? "border-box" : "content-box")) === "border-box";
-  const contentWidth = borderBox ? width - left - right : width;
-  if (minLabelWidth(label, fontSize) <= contentWidth) return `a ${contentWidth}px content box fits the label`;
+  // The content box is at most the full width, whatever box-sizing and padding apply, so the label
+  // has to outgrow the whole width.
+  if (minLabelWidth(label, fontSize) <= width) return `a ${width}px box fits the label`;
   return null;
 }
 

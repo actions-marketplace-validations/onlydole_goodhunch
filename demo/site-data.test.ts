@@ -21,6 +21,24 @@ function decode(text: string): string {
   return text.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 }
 
+const CAPTURE_SOURCE = readFileSync(join(ROOT, CAPTURE_SCRIPT), "utf8");
+
+/** Builds the site data against a copy of the repo whose capture script is `edit` of the real one. */
+function buildWithCapture(edit: (source: string) => string) {
+  const root = mkdtempSync(join(tmpdir(), "site-data-clip-"));
+  try {
+    for (const entry of readdirSync(ROOT)) if (entry !== "demo") symlinkSync(join(ROOT, entry), join(root, entry));
+    mkdirSync(join(root, "demo"));
+    for (const entry of readdirSync(join(ROOT, "demo"))) {
+      if (`demo/${entry}` !== CAPTURE_SCRIPT) symlinkSync(join(ROOT, "demo", entry), join(root, "demo", entry));
+    }
+    writeFileSync(join(root, CAPTURE_SCRIPT), edit(CAPTURE_SOURCE));
+    return buildSiteData(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 describe("GitHub Pages demo data", () => {
   const data = buildSiteData(ROOT);
 
@@ -125,23 +143,8 @@ describe("GitHub Pages demo data", () => {
 
   test("a clipped caption needs a fixed width narrower than the label", () => {
     const BUTTON = '<button class="btn-primary" style="width:128px;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left">';
-    const source = readFileSync(join(ROOT, CAPTURE_SCRIPT), "utf8");
-    expect(source).toContain(BUTTON);
-    /** Builds the site data against a copy of the repo whose capture script renders `button` instead. */
-    const buildWith = (button: string) => {
-      const root = mkdtempSync(join(tmpdir(), "site-data-clip-"));
-      try {
-        for (const entry of readdirSync(ROOT)) if (entry !== "demo") symlinkSync(join(ROOT, entry), join(root, entry));
-        mkdirSync(join(root, "demo"));
-        for (const entry of readdirSync(join(ROOT, "demo"))) {
-          if (`demo/${entry}` !== CAPTURE_SCRIPT) symlinkSync(join(ROOT, "demo", entry), join(root, "demo", entry));
-        }
-        writeFileSync(join(root, CAPTURE_SCRIPT), source.replace(BUTTON, button));
-        return buildSiteData(root);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    };
+    expect(CAPTURE_SOURCE).toContain(BUTTON);
+    const buildWith = (button: string) => buildWithCapture((source) => source.replace(BUTTON, button));
     expect(buildWith(BUTTON).visual.screens.find((s) => s.id === "deploy-form")!.change).toContain("clips its label");
     for (const style of [
       "min-width:max-content;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left",
@@ -152,6 +155,45 @@ describe("GitHub Pages demo data", () => {
       "width:128px;overflow:visible;white-space:nowrap;text-overflow:clip;text-align:left",
     ]) {
       expect(() => buildWith(`<button class="btn-primary" style="${style}">`)).toThrow(/clips its label/);
+    }
+  });
+
+  test("any stylesheet rule that could reach the button and changes its layout voids the clipped caption", () => {
+    const deployChange = (edit: (source: string) => string) => {
+      expect(edit(CAPTURE_SOURCE)).not.toBe(CAPTURE_SOURCE);
+      return buildWithCapture(edit).visual.screens.find((s) => s.id === "deploy-form")!.change;
+    };
+    const withBaseCss = (css: string) => (source: string) => source.replace("const BASE_CSS = `\n", `const BASE_CSS = \`\n  ${css}\n`);
+    for (const css of [
+      "button { min-width: max-content; }",
+      "button:hover { width: 400px; }",
+      ".actions button { width: auto; }",
+      ".panel .actions > button.btn-primary { overflow: visible; }",
+      "[class] { overflow: visible; }",
+      "#deploy { max-width: none; }",
+      "* { white-space: normal !important; }",
+      "*, .x { text-overflow: ellipsis; }",
+      ".btn-primary { min-width: max-content; }",
+      ".sidebar button { font-size: 4px; }",
+      "button { flex: 1; }",
+      "button { inline-size: auto; }",
+      "@media (min-width: 1px) { button { overflow-x: visible; } }",
+    ]) {
+      expect(() => deployChange(withBaseCss(css))).toThrow(/clips its label/);
+    }
+    // The capture case can bring its own CSS too, as a <style> element or as renderPage's extra CSS.
+    const afterHtml = (edit: (block: string) => string) => (source: string) => {
+      const at = source.indexOf('id: "truncated-contrast"');
+      expect(at).not.toBe(-1);
+      const after = source.indexOf("afterHtml: renderPage(", at);
+      return source.slice(0, after) + edit(source.slice(after));
+    };
+    expect(() => deployChange(afterHtml((b) => b.replace("<main", "<style>button { width: auto }</style><main")))).toThrow(/clips its label/);
+    expect(() => deployChange(afterHtml((b) => b.replace(/`,\n    \),/, '`, "button { white-space: normal }",\n    ),')))).toThrow(/clips its label/);
+    expect(() => deployChange(afterHtml((b) => b.replace(/`,\n    \),/, "`, EXTRA_CSS,\n    ),")))).toThrow(/extra CSS that isn't a plain literal/);
+    // Rules that can't reach the button, or that leave its layout alone, keep the caption.
+    for (const css of ["div { overflow: visible; }", ".card { width: 400px; }", "button { color: red; cursor: pointer; }"]) {
+      expect(deployChange(withBaseCss(css))).toContain("clips its label");
     }
   });
 
