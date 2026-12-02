@@ -183,13 +183,20 @@ function loadAssetParityManifest(filePath: string): AssetParityRule[] {
   return rules;
 }
 
-/** Reads a NUL-separated list of repo-relative symlink paths, such as the stage 2 bundle writes. */
+/**
+ * Reads a NUL-separated list of repo-relative symlink paths, such as the stage 2 bundle writes. Git
+ * paths are POSIX, so any name is valid except an absolute path or one with a `..` segment. An
+ * invalid entry is logged and skipped, so one bad line can't abort the check or hide the rest.
+ */
 function loadSymlinkList(filePath: string): string[] {
-  const paths = readFileSync(filePath, "utf8").split("\0").filter((p) => p !== "");
-  for (const path of paths) {
-    if (normalizeRepoRelPath(path) === null) {
-      throw new UsageError(`--symlinks path ${JSON.stringify(path)} in ${filePath} must be repo-relative, without .. segments or empty segments`);
+  const paths: string[] = [];
+  for (const path of readFileSync(filePath, "utf8").split("\0")) {
+    if (path === "") continue;
+    if (path.startsWith("/") || path.split("/").includes("..")) {
+      log(`--symlinks entry ${JSON.stringify(path)} skipped, because it is absolute or has a .. segment`);
+      continue;
     }
+    paths.push(path);
   }
   return paths;
 }

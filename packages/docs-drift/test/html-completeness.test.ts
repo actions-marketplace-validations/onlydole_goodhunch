@@ -53,6 +53,8 @@ describe("skipped docs make an incomplete scan visible", () => {
       expect(analysis.skippedDocs).toEqual([
         { path: "docs/alias.html", reason: "symlink" },
         { path: "docs/away.md", reason: "symlink" },
+        // A link under a doc root may be a directory of docs, so it counts whatever its name.
+        { path: "docs/not-a-doc.txt", reason: "symlink" },
       ]);
     });
   });
