@@ -1,0 +1,36 @@
+diff --git a/package-lock.json b/package-lock.json
+index 0c84859b66b7a54c52565020bf3dc073fc177405..1ef9873578e71adf1ae28add95e5a7ab72de4096 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,14 +9,14 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/dotenv-safe-lite": "^2.1.0",
++        "@jev-fixtures/dotenv-safe-lite": "^2.1.1",
+         "picocolors": "^1.1.1"
+       }
+     },
+     "node_modules/@jev-fixtures/dotenv-safe-lite": {
+-      "version": "2.1.0",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/dotenv-safe-lite/-/dotenv-safe-lite-2.1.0.tgz",
+-      "integrity": "sha512-qDWAOHkTdL3pBgGPmADlPmhchWQT+TcpQa8LD0/bTX34aYh3SDluLYILq8TVISApTh1O1Y4HgN5pWbgyp7Pl2A==",
++      "version": "2.1.1",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/dotenv-safe-lite/-/dotenv-safe-lite-2.1.1.tgz",
++      "integrity": "sha512-54ZMo8bzKUoj+0k66cDti84lVHtX4E9XwN7gNu+OqbVxLtmv87Zr8G/tSiIimnJzt1l8yduob5oyHUUV9r/rhQ==",
+       "license": "MIT"
+     },
+     "node_modules/picocolors": {
+diff --git a/package.json b/package.json
+index 5d5c4ecc83a03f9869aa45d7e2a4d08985a8f1f8..85735305d24cfc30cb552fc54c1fa69dbf0e98b3 100644
+--- a/package.json
++++ b/package.json
+@@ -4,7 +4,7 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/dotenv-safe-lite": "^2.1.0",
++    "@jev-fixtures/dotenv-safe-lite": "^2.1.1",
+     "picocolors": "^1.1.1"
+   }
+ }

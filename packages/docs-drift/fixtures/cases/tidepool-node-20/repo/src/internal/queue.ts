@@ -1,0 +1,13 @@
+const pending: Array<() => void> = [];
+
+export function enqueue(fn: () => void): void {
+  pending.push(fn);
+}
+
+function drainQueue(): void {
+  while (pending.length > 0) pending.shift()?.();
+}
+
+export function drain(): void {
+  drainQueue();
+}

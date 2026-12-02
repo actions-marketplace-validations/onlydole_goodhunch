@@ -1,0 +1,13 @@
+diff --git a/web/src/DeployForm.tsx b/web/src/DeployForm.tsx
+index 5a3dff6..73037ba 100644
+--- a/web/src/DeployForm.tsx
++++ b/web/src/DeployForm.tsx
+@@ -3,7 +3,7 @@ export function DeployForm() {
+     <form className="deploy-form">
+       <h2>New deployment</h2>
+       <label htmlFor="target">Deployment target</label>
+-      <input id="target" className="input w-72" defaultValue="production-us-east-1" />
++      <input id="target" className="input w-48" defaultValue="production-us-east-1" />
+       <label htmlFor="branch">Branch</label>
+       <input id="branch" className="input w-48" defaultValue="main" />
+       <button className="btn-success">Deploy</button>

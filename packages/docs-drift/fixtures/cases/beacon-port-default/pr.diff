@@ -1,0 +1,13 @@
+diff --git a/internal/config/config.go b/internal/config/config.go
+index 7ff1962..124befa 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -29,7 +29,7 @@ func envString(key, fallback string) string {
+ 
+ func Load() Config {
+ 	return Config{
+-		Port:        envInt("BEACON_PORT", 8080),
++		Port:        envInt("BEACON_PORT", 9090),
+ 		MetricsPath: envString("BEACON_METRICS_PATH", "/metrics"),
+ 		Interval:    envInt("BEACON_INTERVAL_SECONDS", 30),
+ 	}

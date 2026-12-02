@@ -1,0 +1,49 @@
+diff --git a/README.md b/README.md
+index dd47d69..df81593 100644
+--- a/README.md
++++ b/README.md
+@@ -14,7 +14,7 @@ npm install -g quarry
+ quarry build --output public
+ ```
+ 
+-Pass `--drafts` to include pages marked `draft: true`. Pass `--watch` to rebuild on save.
++Pass `--include-drafts` to include pages marked `draft: true`. Pass `--watch` to rebuild on save.
+ 
+ ## Deploy
+ 
+diff --git a/docs/writing.md b/docs/writing.md
+index 4d74fd0..c6be3ba 100644
+--- a/docs/writing.md
++++ b/docs/writing.md
+@@ -3,4 +3,4 @@
+ Every Markdown file under `content/` becomes a page.
+ 
+ Mark a page as a draft with `draft: true` in its front matter. Drafts stay out of the build
+-unless you pass `--drafts`.
++unless you pass `--include-drafts`.
+diff --git a/src/cli.ts b/src/cli.ts
+index 10d1a56..27aa105 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,18 +1,18 @@
+ import { parseArgs } from "node:util";
+ import { build } from "./build.ts";
+ 
+-export const USAGE = "quarry build [--output <dir>] [--drafts] [--watch]";
++export const USAGE = "quarry build [--output <dir>] [--include-drafts] [--watch]";
+ 
+ const { values } = parseArgs({
+   options: {
+     output: { type: "string", default: "dist" },
+-    drafts: { type: "boolean", default: false },
++    "include-drafts": { type: "boolean", default: false },
+     watch: { type: "boolean", default: false },
+   },
+ });
+ 
+ await build({
+   outDir: values["output"] ?? "dist",
+-  drafts: values["drafts"] ?? false,
++  drafts: values["include-drafts"] ?? false,
+   watch: values.watch ?? false,
+ });

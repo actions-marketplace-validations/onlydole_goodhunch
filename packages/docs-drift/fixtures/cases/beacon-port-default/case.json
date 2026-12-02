@@ -1,0 +1,11 @@
+{
+  "id": "beacon-port-default",
+  "project": "beacon",
+  "title": "Change the BEACON_PORT default from 8080 to 9090",
+  "labels": {
+    "text": {
+      "README.md": true,
+      "docs/metrics.md": false
+    }
+  }
+}

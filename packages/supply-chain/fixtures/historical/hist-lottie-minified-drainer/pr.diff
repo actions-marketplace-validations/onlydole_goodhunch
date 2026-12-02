@@ -1,0 +1,34 @@
+diff --git a/package-lock.json b/package-lock.json
+index 55f48a1909603067fec2e1de4e3118378cde7d41..f74d9f6a20a5ca4ac6b83f9e1c6ded57df75fd93 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,13 +9,13 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/lottie-view": "^2.0.4"
++        "@jev-fixtures/lottie-view": "^2.0.7"
+       }
+     },
+     "node_modules/@jev-fixtures/lottie-view": {
+-      "version": "2.0.4",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/lottie-view/-/lottie-view-2.0.4.tgz",
+-      "integrity": "sha512-Qca1EWgkTgNV8YUpq4/IMi6RjrLLfog374STgGJIPM2BBmZxxpIcBTMt/QKKb+kEuqTdvXokhwc2UOPFNdsB2A==",
++      "version": "2.0.7",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/lottie-view/-/lottie-view-2.0.7.tgz",
++      "integrity": "sha512-z+EV29R9vl4YdSofCzUwG2kzS2dAskXHNYgOmE6zsg4X5MSH/Ff6m3qyR6a1sOzlftYFASipGjvPJknEB+0mUA==",
+       "license": "MIT"
+     }
+   }
+diff --git a/package.json b/package.json
+index 1b3eea25a6fe770e2579b506f5876435f16129af..b13d23b849b91a789edb0d38e56ebcf8d294e074 100644
+--- a/package.json
++++ b/package.json
+@@ -4,6 +4,6 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/lottie-view": "^2.0.4"
++    "@jev-fixtures/lottie-view": "^2.0.7"
+   }
+ }

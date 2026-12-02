@@ -1,0 +1,11 @@
+{
+  "id": "tidepool-node-20",
+  "project": "tidepool",
+  "title": "Require Node.js 20 and cut a 3.0 release",
+  "labels": {
+    "text": {
+      "README.md": true,
+      "CONTRIBUTING.md": true
+    }
+  }
+}

@@ -1,0 +1,371 @@
+# sec-triage as a reusable workflow for any repository.
+#
+# Call it from an `issues` workflow, a workflow_dispatch workflow, or both. It triages one
+# security report, either an issue or a report file tracked in the calling repository. See
+# actions/README.md for the caller.
+#
+# Outputs are structured JSON, a sec-triage:<lane> label, a job summary, and, only when
+# post_comment is true, a fixed-template reply that asks the reporter for a minimal
+# reproduction. Nothing here posts AI-generated text.
+#
+# Security triage fails closed. If the triage step errors, times out, never starts, or
+# TYPESAFE_API_KEY is missing, the issue gets sec-triage:escalate-deep-review and the run fails.
+#
+# The work is split across two jobs on separate runners.
+#
+# triage holds the key and a read-only token. It checks out the calling repository as the code
+# the report is about, and the sec-triage code from this file's own repository and commit
+# (job.workflow_repository and job.workflow_sha), which the caller pinned. The report is only
+# read as data, and workflow commands are off while the tool prints output derived from it.
+#
+# label has no key and checks out nothing. It is the only job that can write to issues. It
+# takes the lane from triage, accepts only the three known lanes, and treats anything else,
+# including a triage job that failed or never ran, as escalate-deep-review.
+#
+# The key's only source is an environment in the calling repository whose deployment branches
+# are limited to the default branch. GitHub hands a reusable workflow only the secrets its
+# caller passes, so the caller still passes TYPESAFE_API_KEY by name and never uses
+# `secrets: inherit`. Because the job names the environment, that name resolves to the
+# environment's value, which wins over a repository or organization secret of the same name.
+# Keep no repository copy, so an environment without the secret means no key.
+# Only the triage job names that environment, so only that job can read the key. It sets
+# `deployment: false`, which skips deployment records. GitHub fails such a job at once when the
+# environment has custom deployment protection rules, so protect the environment with
+# deployment branch policies or required reviewers instead.
+# A repository secret would be readable by any branch that edits a pull_request workflow.
+#
+# The calling job grants contents read and issues write.
+# Needs github.com and runner 2.334.0 or later for the job.workflow_* properties.
+
+name: reusable sec-triage
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: Environment that holds TYPESAFE_API_KEY. Limit its deployment branches to the default branch, and give it no custom deployment protection rules, which deployment false can't satisfy.
+        required: false
+        type: string
+        default: sec-triage
+      issue_number:
+        description: Issue to triage. Empty uses the issue of the `issues` event that started the caller.
+        required: false
+        type: string
+        default: ""
+      report_path:
+        description: Path to a report file tracked in the calling repository (Markdown or JSON). Use it instead of an issue.
+        required: false
+        type: string
+        default: ""
+      post_comment:
+        description: Post the fixed reproduction-request template on the issue when the lane is request-repro-template.
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      TYPESAFE_API_KEY:
+        description: TypeSafe API key. Pass it by name. The job reads the value from the environment input, which wins over a repository secret of the same name.
+        required: false
+    outputs:
+      lane:
+        description: The lane the report landed in. It is escalate-deep-review whenever triage did not finish.
+        value: ${{ jobs.label.outputs.lane }}
+
+permissions: {}
+
+jobs:
+  triage:
+    name: Triage the report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job names the environment, so only this job can read the key.
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+    permissions:
+      contents: read # check out the reported repository
+      issues: read # read the reported issue
+    outputs:
+      lane: ${{ steps.lane.outputs.lane }}
+      outcome: ${{ steps.triage.outcome }}
+      audience: ${{ steps.lane.outputs.audience }}
+    env:
+      ISSUE_NUMBER: ${{ inputs.issue_number || github.event.issue.number }}
+      REPORT_PATH: ${{ inputs.report_path }}
+    steps:
+      # Every input reaches the shell through env, and is checked here. Values are never echoed.
+      - name: Validate inputs
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error title=sec-triage::$1"
+            exit 1
+          }
+          [[ "$ENVIRONMENT" =~ ^[A-Za-z0-9._-]{1,255}$ ]] || fail "environment must be a name made of letters, digits, dots, dashes, and underscores."
+          [ -z "$ISSUE_NUMBER" ] || [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]] || fail "issue_number must be an issue number in digits."
+          if [ -n "$ISSUE_NUMBER" ] && [ -n "$REPORT_PATH" ]; then
+            fail "Pass issue_number or report_path, not both."
+          fi
+          if [ -z "$ISSUE_NUMBER" ] && [ -z "$REPORT_PATH" ]; then
+            fail "Provide issue_number or report_path."
+          fi
+
+      - name: Check out the reported repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          persist-credentials: false
+
+      # The tool comes from this workflow file's own repository and commit, which the caller
+      # pinned. github.workflow_sha would name the caller's commit instead.
+      - name: Check out the pinned tool
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install pinned dependencies without lifecycle scripts
+        working-directory: tool
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Collect report
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REPO_DIR="$GITHUB_WORKSPACE/repo"
+          WORK_DIR="$RUNNER_TEMP/sec-triage"
+          mkdir -p "$WORK_DIR"
+          echo "WORK_DIR=$WORK_DIR" >> "$GITHUB_ENV"
+          if [ -n "${REPORT_PATH:-}" ]; then
+            case "$REPORT_PATH" in
+              /*|./*|../*|*/./*|*/../*|*/.|*/..|.|..|*//*|*/|*$'\n'*)
+                echo "::error title=sec-triage::report_path must be a plain path relative to the repository root"
+                exit 1
+                ;;
+            esac
+            # The file is read from the Git index by its exact literal path, so a glob, a
+            # symlink, or an untracked file can't stand in for it.
+            entries=()
+            while IFS= read -r -d '' entry; do entries+=("$entry"); done \
+              < <(git -C "$REPO_DIR" ls-files -s -z -- ":(literal)$REPORT_PATH")
+            if [ "${#entries[@]}" -ne 1 ] || [ "${entries[0]#*$'\t'}" != "$REPORT_PATH" ]; then
+              echo "::error title=sec-triage::report_path must name exactly one file tracked by Git"
+              exit 1
+            fi
+            read -r mode blob _ <<< "${entries[0]%%$'\t'*}"
+            case "$mode" in
+              100644|100755) ;;
+              *) echo "::error title=sec-triage::report_path must be a regular tracked file"; exit 1 ;;
+            esac
+            case "$REPORT_PATH" in
+              *.json) dest="$WORK_DIR/report.json" ;;
+              *) dest="$WORK_DIR/report.md" ;;
+            esac
+            git -C "$REPO_DIR" cat-file blob "$blob" > "$dest"
+            echo "REPORT_FILE=$dest" >> "$GITHUB_ENV"
+          else
+            gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body \
+              --jq '"# " + .title + "\n\n" + (.body // "")' > "$WORK_DIR/report.md"
+            echo "REPORT_FILE=$WORK_DIR/report.md" >> "$GITHUB_ENV"
+          fi
+
+      - name: Triage report
+        id: triage
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: tool
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ISSUE_NUMBER:-}" ]; then report_id="issue-$ISSUE_NUMBER"; else report_id="dispatch-$GITHUB_RUN_ID"; fi
+          # The summary quotes the report, so workflow commands are off while it prints.
+          stop="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop}"
+          code=0
+          bun packages/sec-triage/src/cli.ts triage "$REPORT_FILE" \
+            --repo "$GITHUB_WORKSPACE/repo" \
+            --project "${GITHUB_REPOSITORY#*/}" \
+            --report-id "$report_id" \
+            --format summary \
+            --out "$WORK_DIR/triage.json" \
+            --template-out "$WORK_DIR/reply.md" || code=$?
+          echo "::${stop}::"
+          exit "$code"
+
+      - name: Decide lane
+        id: lane
+        if: always()
+        env:
+          TRIAGE_OUTCOME: ${{ steps.triage.outcome }}
+        run: |
+          set -euo pipefail
+          lane="escalate-deep-review"
+          audience=""
+          if [ "$TRIAGE_OUTCOME" = "success" ] && [ -s "${WORK_DIR:-}/triage.json" ]; then
+            lane="$(jq -r '.result.lane // "escalate-deep-review"' "$WORK_DIR/triage.json")" || lane="escalate-deep-review"
+            audience="$(jq -r '.template.audience // ""' "$WORK_DIR/triage.json")" || audience=""
+          else
+            echo "::warning title=sec-triage::sec-triage did not finish, so the report fails closed to escalate-deep-review."
+          fi
+          case "$lane" in
+            fast-track-maintainer|request-repro-template|escalate-deep-review) ;;
+            *) lane="escalate-deep-review" ;;
+          esac
+          case "$audience" in
+            reporter|maintainer) ;;
+            *) audience="" ;;
+          esac
+          {
+            echo "lane=$lane"
+            echo "audience=$audience"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Write job summary
+        if: always()
+        env:
+          LANE: ${{ steps.lane.outputs.lane || 'escalate-deep-review' }}
+        run: |
+          set -euo pipefail
+          work="${WORK_DIR:-$RUNNER_TEMP/sec-triage}"
+          {
+            echo "## sec-triage lane \`$LANE\`"
+            echo
+            if [ -s "$work/reply.md" ]; then
+              cat "$work/reply.md"
+            else
+              echo "Triage did not produce a template. Review this report by hand."
+            fi
+            # The result quotes the reporter, so the fence is tildes, one longer than the longest
+            # run of tildes in the JSON and at least four. Nothing in the report can close it. A
+            # run over 64 tildes is left to the artifact.
+            if [ -s "$work/triage.json" ] && jq '.result' "$work/triage.json" > "$work/result.json"; then
+              longest="$({ grep -o '~\{1,\}' "$work/result.json" || true; } | awk '{ if (length($0) > n) n = length($0) } END { print n + 0 }')"
+              echo
+              if [ "$longest" -gt 64 ]; then
+                echo "The structured result is in the triage artifact."
+              else
+                fence="$(printf '%*s' "$(( longest < 3 ? 4 : longest + 1 ))" '' | tr ' ' '~')"
+                echo "<details><summary>Structured result</summary>"
+                echo
+                echo "${fence}json"
+                cat "$work/result.json"
+                echo "$fence"
+                echo
+                echo "</details>"
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload triage artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sec-triage-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/sec-triage/triage.json
+            ${{ runner.temp }}/sec-triage/reply.md
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Fail the run when triage failed closed
+        if: always() && steps.triage.outcome != 'success'
+        run: |
+          echo "::error title=sec-triage::sec-triage failed closed. The report is labeled escalate-deep-review for human review."
+          exit 1
+
+  # Runs even when triage failed, timed out, or was never approved, so the issue always gets a lane.
+  label:
+    name: Label the issue
+    needs: triage
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # set the lane label, and post the fixed template when asked
+    outputs:
+      lane: ${{ steps.lane.outputs.lane }}
+    env:
+      ISSUE_NUMBER: ${{ inputs.issue_number || github.event.issue.number }}
+    steps:
+      # The lane crosses a job boundary, so it is checked again against the three known lanes.
+      # An empty or unknown value, which is what a failed triage job leaves, escalates.
+      - name: Resolve the lane
+        id: lane
+        env:
+          TRIAGE_RESULT: ${{ needs.triage.result }}
+          TRIAGE_LANE: ${{ needs.triage.outputs.lane }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ISSUE_NUMBER" ] && ! [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]]; then
+            echo "::error title=sec-triage::issue_number must be an issue number in digits."
+            exit 1
+          fi
+          lane="escalate-deep-review"
+          if [ "$TRIAGE_RESULT" = "success" ]; then
+            case "$TRIAGE_LANE" in
+              fast-track-maintainer|request-repro-template|escalate-deep-review) lane="$TRIAGE_LANE" ;;
+            esac
+          fi
+          echo "lane=$lane" >> "$GITHUB_OUTPUT"
+
+      - name: Label issue
+        if: env.ISSUE_NUMBER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE: ${{ steps.lane.outputs.lane }}
+        run: |
+          set -euo pipefail
+          case "$LANE" in
+            fast-track-maintainer) color="b60205" ;;
+            escalate-deep-review) color="fbca04" ;;
+            request-repro-template) color="c5def5" ;;
+            *) echo "::error title=sec-triage::Unknown lane."; exit 1 ;;
+          esac
+          gh label create "sec-triage:$LANE" --repo "$GITHUB_REPOSITORY" --color "$color" --force \
+            --description "Set by the sec-triage workflow"
+          gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "sec-triage:$LANE"
+          current="$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')"
+          for other in fast-track-maintainer request-repro-template escalate-deep-review; do
+            if [ "$other" != "$LANE" ] && grep -qxF "sec-triage:$other" <<< "$current"; then
+              gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "sec-triage:$other"
+            fi
+          done
+
+      - name: Download the reply template
+        if: >-
+          inputs.post_comment && env.ISSUE_NUMBER != '' &&
+          needs.triage.result == 'success' && needs.triage.outputs.outcome == 'success' &&
+          steps.lane.outputs.lane == 'request-repro-template' && needs.triage.outputs.audience == 'reporter'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sec-triage-${{ github.run_id }}
+          path: ${{ runner.temp }}/sec-triage
+
+      # The reply is the tool's fixed template. The artifact is checked again here, so the
+      # comment only goes out when the stored result agrees with the lane and names the reporter.
+      - name: Post reproduction request
+        if: >-
+          inputs.post_comment && env.ISSUE_NUMBER != '' &&
+          needs.triage.result == 'success' && needs.triage.outputs.outcome == 'success' &&
+          steps.lane.outputs.lane == 'request-repro-template' && needs.triage.outputs.audience == 'reporter'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/sec-triage"
+          test "$(jq -r '.result.lane' "$work/triage.json")" = "request-repro-template"
+          test "$(jq -r '.template.audience' "$work/triage.json")" = "reporter"
+          test -s "$work/reply.md"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$work/reply.md"

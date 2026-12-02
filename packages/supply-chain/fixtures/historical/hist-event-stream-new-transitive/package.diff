@@ -1,0 +1,28 @@
+diff --git a/node_modules/@jev-fixtures/event-pipe/index.js b/node_modules/@jev-fixtures/event-pipe/index.js
+index 854f0cc6b088f049c1ec03cdc0c305df58e97c9e..1524c2cccb164d2bc48b89a962f92cec8d52c768 100644
+--- a/node_modules/@jev-fixtures/event-pipe/index.js
++++ b/node_modules/@jev-fixtures/event-pipe/index.js
+@@ -1,4 +1,4 @@
+ 'use strict'
+ var Stream = require('stream').Stream
+-
++exports.flatmap = require('@jev-fixtures/flatmap-pipe')
+ exports.map = function (fn) { return new Stream() }
+diff --git a/node_modules/@jev-fixtures/event-pipe/package.json b/node_modules/@jev-fixtures/event-pipe/package.json
+index fb8fd34efc72e334a75e9b60a578a41d2d4b8bf9..35acbfe7ba04f53896aa114fced8589ac15f5c8e 100644
+--- a/node_modules/@jev-fixtures/event-pipe/package.json
++++ b/node_modules/@jev-fixtures/event-pipe/package.json
+@@ -1,10 +1,11 @@
+ {
+   "name": "@jev-fixtures/event-pipe",
+-  "version": "3.3.5",
++  "version": "3.3.6",
+   "description": "",
+   "main": "index.js",
+   "license": "MIT",
+   "dependencies": {
+-    "through": "~2.3.1"
++    "through": "~2.3.1",
++    "@jev-fixtures/flatmap-pipe": "^0.1.0"
+   }
+ }

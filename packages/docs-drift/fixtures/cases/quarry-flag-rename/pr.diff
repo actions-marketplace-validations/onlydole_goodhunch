@@ -1,0 +1,38 @@
+diff --git a/docs/upgrading.md b/docs/upgrading.md
+new file mode 100644
+index 0000000..b09a911
+--- /dev/null
++++ b/docs/upgrading.md
+@@ -0,0 +1,6 @@
++# Upgrading
++
++## 0.9
++
++<!-- docs-drift-ignore -->
++The `--out-dir` flag is now `--output`. Update any scripts that call `quarry build`.
+diff --git a/src/cli.ts b/src/cli.ts
+index 7d34de8..10d1a56 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,18 +1,18 @@
+ import { parseArgs } from "node:util";
+ import { build } from "./build.ts";
+ 
+-export const USAGE = "quarry build [--out-dir <dir>] [--drafts] [--watch]";
++export const USAGE = "quarry build [--output <dir>] [--drafts] [--watch]";
+ 
+ const { values } = parseArgs({
+   options: {
+-    "out-dir": { type: "string", default: "dist" },
++    output: { type: "string", default: "dist" },
+     drafts: { type: "boolean", default: false },
+     watch: { type: "boolean", default: false },
+   },
+ });
+ 
+ await build({
+-  outDir: values["out-dir"] ?? "dist",
++  outDir: values["output"] ?? "dist",
+   drafts: values["drafts"] ?? false,
+   watch: values.watch ?? false,
+ });

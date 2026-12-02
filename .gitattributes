@@ -1,0 +1,2 @@
+# Machine-written eval data. GitHub collapses these in diffs.
+eval/**/results.json linguist-generated=true

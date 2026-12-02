@@ -1,0 +1,18 @@
+diff --git a/cmd/beacon/main.go b/cmd/beacon/main.go
+index b6e30ed..a1cfa37 100644
+--- a/cmd/beacon/main.go
++++ b/cmd/beacon/main.go
+@@ -11,11 +11,13 @@ import (
+ func main() {
+ 	configPath := flag.String("config", "beacon.yaml", "path to the probe config file")
+ 	port := flag.Int("port", 0, "override the listen port")
++	logFormat := flag.String("log-format", "text", "log output format: text or json")
+ 	flag.Parse()
+ 
+ 	cfg := config.Load()
+ 	if *port != 0 {
+ 		cfg.Port = *port
+ 	}
++	server.SetLogFormat(*logFormat)
+ 	log.Fatal(server.Run(cfg, *configPath))
+ }

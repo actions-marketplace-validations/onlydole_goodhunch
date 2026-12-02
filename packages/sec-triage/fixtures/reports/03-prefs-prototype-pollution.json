@@ -1,0 +1,10 @@
+{
+  "title": "Prototype pollution through /api/prefs query parameters",
+  "severity": "high",
+  "weakness": "CWE-1321",
+  "affected_version": "2.3.1",
+  "description": "`parseQuery()` in src/query.ts splits bracketed keys such as `a[b]=c` into nested objects without rejecting `__proto__`. `handleRequest()` in src/server.ts passes the parsed query for `/api/prefs` into `mergePrefs()` (src/query.ts:29), which recursively walks `source` and writes into `target[key]`. A key of `__proto__` makes `target[key]` resolve to `Object.prototype`, so the merge writes attacker-controlled properties onto every object in the process. This is reachable by any unauthenticated HTTP client.",
+  "steps_to_reproduce": "```sh\ncurl -s 'http://localhost:8080/api/prefs?__proto__[polluted]=yes'\ncurl -s 'http://localhost:8080/api/prefs'\n```\n\nThe second response now contains `\"polluted\":\"yes\"` even though that visitor sent no parameters, because `{ ...defaultPrefs, ...prefs }` picks up the inherited property on a fresh object created by `mergePrefs({}, incoming)`.\n\n```ts\nimport { mergePrefs, parseQuery } from \"./src/query.ts\";\nmergePrefs({}, parseQuery(\"__proto__[isAdmin]=true\"));\nconsole.log(({} as Record<string, unknown>).isAdmin); // true\n```",
+  "impact": "Any visitor can change the preferences other visitors receive, and any later code that reads an unset property from a plain object sees the polluted value.",
+  "suggested_fix": "Skip `__proto__`, `constructor`, and `prototype` keys in `assignPath()` and `mergePrefs()`, or build the parsed object with `Object.create(null)`."
+}

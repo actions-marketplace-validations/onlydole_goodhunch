@@ -1,0 +1,10 @@
+{
+  "id": "beacon-log-format-flag",
+  "project": "beacon",
+  "title": "Add a --log-format flag without documenting it",
+  "labels": {
+    "text": {
+      "README.md": true
+    }
+  }
+}

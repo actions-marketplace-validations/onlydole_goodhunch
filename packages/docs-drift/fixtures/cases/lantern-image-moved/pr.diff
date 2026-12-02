@@ -1,0 +1,14 @@
+diff --git a/docs/img/old-dashboard.png b/docs/assets/dashboard.png
+similarity index 100%
+rename from docs/img/old-dashboard.png
+rename to docs/assets/dashboard.png
+diff --git a/docs/index.md b/docs/index.md
+index a3598fe..b2f5025 100644
+--- a/docs/index.md
++++ b/docs/index.md
+@@ -2,4 +2,4 @@
+ 
+ - [Dashboard tour](ui.md)
+ 
+-![Lantern dashboard](img/old-dashboard.png)
++![Lantern dashboard](assets/dashboard.png)

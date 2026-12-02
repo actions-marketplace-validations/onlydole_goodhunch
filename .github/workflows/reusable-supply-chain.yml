@@ -1,0 +1,354 @@
+# supply-chain as a reusable workflow for any repository.
+#
+# Behavioral diff gate for dependency bot pull requests. Call it from a workflow that runs on
+# pull_request and pull_request_review. See actions/README.md for the caller.
+#
+# The check passes when the gate says auto-merge-safe, or when it says human-review and a
+# maintainer's latest review approves the exact head commit. block-and-escalate always fails,
+# and only an admin ruleset bypass gets past it. The gate fails closed. A Jev error, a timeout,
+# a missing key, or an input that could not be collected sends the pull request to a person.
+#
+# Never call it from pull_request_target. It refuses any event other than pull_request and
+# pull_request_review. The token is read-only, the gate code comes from this file's own
+# repository and commit (job.workflow_repository and job.workflow_sha), which the caller pinned,
+# and nothing from the pull request is installed or executed. GitHub still reads the caller's
+# workflow file from the pull request's merge commit, so a pull request that edits the caller
+# can change how it runs. Protect the caller with CODEOWNERS and required code owner review, or
+# run it as an organization ruleset required workflow.
+#
+# Pull requests from other authors pass without running the gate. The job still starts, so it
+# never reports a skipped check for a bot pull request, which GitHub would count as passing.
+#
+# The key arrives by name. The caller passes `TYPESAFE_API_KEY` explicitly and never uses
+# `secrets: inherit`. Dependabot runs only receive Dependabot secrets, so store the key there
+# for Dependabot pull requests. Set the environment input to read the key from an environment
+# instead, which works for bots that receive Actions secrets, such as Renovate. Setting it
+# changes which value wins. An environment secret named TYPESAFE_API_KEY overrides the secret
+# the caller passes, and the passed secret applies only when the environment has none.
+#
+# The calling job grants contents read and pull-requests read.
+# Needs github.com and runner 2.334.0 or later for the job.workflow_* properties.
+
+name: reusable supply-chain
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: >-
+          Environment that holds TYPESAFE_API_KEY. Empty, the default, uses the secret the
+          caller passes. When set, an environment secret of the same name overrides the passed
+          secret. An environment used on pull_request runs can't be limited to the default branch.
+        required: false
+        type: string
+        default: ""
+      maintainers:
+        description: Logins that count as maintainers besides the repository owner, separated by commas.
+        required: false
+        type: string
+        default: ""
+      low:
+        description: Clear threshold from 0 to 1. Empty keeps the tool default.
+        required: false
+        type: string
+        default: ""
+      high:
+        description: Flag threshold from 0 to 1. Empty keeps the tool default.
+        required: false
+        type: string
+        default: ""
+      timeout_ms:
+        description: Jev request timeout in milliseconds, from 1000 to 600000. Empty keeps the tool default.
+        required: false
+        type: string
+        default: ""
+      bot_logins:
+        description: >-
+          Pull request author logins the gate applies to, separated by commas. Add the login of a
+          self-hosted Renovate app or account here.
+        required: false
+        type: string
+        default: dependabot[bot],renovate[bot]
+    secrets:
+      TYPESAFE_API_KEY:
+        description: TypeSafe API key. Pass it by name. Without it the gate fails closed to human-review.
+        required: false
+    outputs:
+      decision:
+        description: auto-merge-safe, human-review, block-and-escalate, unknown, or not-gated for other authors.
+        value: ${{ jobs.gate.outputs.decision }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read # check out the pull request head as data
+      pull-requests: read # read the reviews that can clear human-review
+    outputs:
+      decision: ${{ steps.gate.outputs.decision || steps.author.outputs.decision }}
+    steps:
+      # Every input reaches the shell through env, and is checked here before anything else
+      # runs. A bad input fails the check. It never skips the gate. Values are never echoed.
+      - name: Validate inputs and match the author
+        id: author
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BOT_LOGINS: ${{ inputs.bot_logins }}
+          MAINTAINERS: ${{ inputs.maintainers }}
+          LOW: ${{ inputs.low }}
+          HIGH: ${{ inputs.high }}
+          TIMEOUT_MS: ${{ inputs.timeout_ms }}
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error title=supply-chain::$1"
+            exit 1
+          }
+          case "$EVENT_NAME" in
+            pull_request | pull_request_review) ;;
+            *) fail "This workflow only runs on pull_request and pull_request_review." ;;
+          esac
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "The event has no pull request base and head commit."
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]] || fail "The event has no pull request number."
+          login='[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\[bot\])?'
+          [[ "$BOT_LOGINS" =~ ^[[:space:]]*${login}([[:space:]]*,[[:space:]]*${login})*[[:space:]]*$ ]] || fail "bot_logins must be one or more logins separated by commas."
+          [ -z "$MAINTAINERS" ] || [[ "$MAINTAINERS" =~ ^[[:space:]]*${login}([[:space:]]*,[[:space:]]*${login})*[[:space:]]*$ ]] || fail "maintainers must be logins separated by commas."
+          probability='^(0(\.[0-9]{1,6})?|1(\.0{1,6})?)$'
+          [ -z "$LOW" ] || [[ "$LOW" =~ $probability ]] || fail "low must be a number from 0 to 1."
+          [ -z "$HIGH" ] || [[ "$HIGH" =~ $probability ]] || fail "high must be a number from 0 to 1."
+          if [ -n "$LOW" ] && [ -n "$HIGH" ] && ! awk -v l="$LOW" -v h="$HIGH" 'BEGIN { exit !(l + 0 <= h + 0) }'; then
+            fail "low must not exceed high."
+          fi
+          if [ -n "$TIMEOUT_MS" ]; then
+            [[ "$TIMEOUT_MS" =~ ^[1-9][0-9]{3,5}$ ]] && [ "$TIMEOUT_MS" -le 600000 ] || fail "timeout_ms must be a whole number from 1000 to 600000."
+          fi
+          # Exact match against each login. Spaces around the commas don't matter.
+          gated=false
+          IFS=',' read -r -a logins <<< "$BOT_LOGINS"
+          for entry in "${logins[@]}"; do
+            entry="${entry//[[:space:]]/}"
+            if [ -n "$entry" ] && [ "$entry" = "$PR_AUTHOR" ]; then gated=true; fi
+          done
+          echo "gated=$gated" >> "$GITHUB_OUTPUT"
+          echo "MAINTAINERS_CSV=${MAINTAINERS//[[:space:]]/}" >> "$GITHUB_ENV"
+          if [ "$gated" != "true" ]; then
+            echo "decision=not-gated" >> "$GITHUB_OUTPUT"
+            echo "::notice title=supply-chain::The author isn't in bot_logins, so the gate doesn't apply to this pull request."
+          fi
+
+      # The gate comes from this workflow file's own repository and commit, which the caller
+      # pinned. github.workflow_sha would name the caller's commit instead.
+      - name: Check out the pinned gate code
+        if: steps.author.outputs.gated == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: gate
+          persist-credentials: false
+
+      - name: Check out pull request head (data only)
+        if: steps.author.outputs.gated == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: steps.author.outputs.gated == 'true'
+        with:
+          bun-version: 1.4.4
+
+      - name: Install gate dependencies without lifecycle scripts
+        if: steps.author.outputs.gated == 'true'
+        working-directory: gate
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build pull request diff
+        if: steps.author.outputs.gated == 'true'
+        working-directory: pr
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # --full-index names every changed file's exact before and after blob, which the gate
+          # loads from this checkout with git cat-file and parses as whole files.
+          git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --full-index \
+            "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
+          # The three-dot diff starts at the merge base, which is what the old blobs must match.
+          merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]
+          echo "MERGE_BASE=$merge_base" >> "$GITHUB_ENV"
+
+      - name: Diff pinned package tarballs
+        if: steps.author.outputs.gated == 'true'
+        env:
+          CLI: ${{ github.workspace }}/gate/packages/supply-chain/src/cli.ts
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -u
+          : > "$RUNNER_TEMP/packages.diff"
+          : > "$RUNNER_TEMP/gaps.txt"
+          : > "$RUNNER_TEMP/evidence.jsonl"
+          status=0
+          bun "$CLI" bumps --limit 25 --repo "$GITHUB_WORKSPACE/pr" \
+            "--base-rev=$MERGE_BASE" "--head-rev=$HEAD_SHA" \
+            --diff "$RUNNER_TEMP/pr.diff" > "$RUNNER_TEMP/bumps.txt" || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "bumps-over-limit" >> "$RUNNER_TEMP/gaps.txt"
+          elif [ "$status" -ne 0 ]; then
+            echo "bumps-failed" >> "$RUNNER_TEMP/gaps.txt"
+          fi
+          # npm pack downloads each exact tarball without running scripts. package-diff refuses
+          # any tarball whose bytes don't match the integrity the lockfile pins, then diffs the
+          # extracted bytes with git, so the diff is of the code that will install.
+          n=0
+          while read -r from to from_integrity to_integrity; do
+            n=$((n + 1))
+            name="${to%@*}"
+            work="$RUNNER_TEMP/pkg-$n"
+            mkdir -p "$work/old" "$work/new"
+            if ! npm pack --ignore-scripts --silent --pack-destination "$work/old" "$from" > /dev/null ||
+              ! npm pack --ignore-scripts --silent --pack-destination "$work/new" "$to" > /dev/null; then
+              echo "npm-pack:$to" >> "$RUNNER_TEMP/gaps.txt"
+              continue
+            fi
+            old_tgz="$(find "$work/old" -maxdepth 1 -name '*.tgz' | head -n 1)"
+            new_tgz="$(find "$work/new" -maxdepth 1 -name '*.tgz' | head -n 1)"
+            rc=0
+            bun "$CLI" package-diff --name "$name" \
+              "--from-version=${from##*@}" "--to-version=${to##*@}" \
+              --from-tarball "$old_tgz" --to-tarball "$new_tgz" \
+              "--from-integrity=$from_integrity" "--to-integrity=$to_integrity" \
+              --evidence "$RUNNER_TEMP/evidence.jsonl" \
+              >> "$RUNNER_TEMP/packages.diff" || rc=$?
+            if [ "$rc" -eq 3 ]; then
+              echo "integrity:$to" >> "$RUNNER_TEMP/gaps.txt"
+            elif [ "$rc" -ne 0 ]; then
+              echo "package-diff:$to" >> "$RUNNER_TEMP/gaps.txt"
+            fi
+          done < "$RUNNER_TEMP/bumps.txt"
+
+      - name: Fetch pull request reviews
+        if: steps.author.outputs.gated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # A maintainer approval of the head commit clears human-review. If the reviews can't be
+          # read, the gate sees an empty list, so nothing is cleared and nothing else changes.
+          if gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/reviews" > "$RUNNER_TEMP/reviews-pages.json" &&
+            jq -e 'add // [] | arrays' "$RUNNER_TEMP/reviews-pages.json" > "$RUNNER_TEMP/reviews.json"; then
+            echo "reviews: $(jq length "$RUNNER_TEMP/reviews.json")"
+          else
+            echo "::warning title=supply-chain::could not read pull request reviews, no approval can clear this run"
+            echo '[]' > "$RUNNER_TEMP/reviews.json"
+          fi
+          # Each approver's and change requester's repository permission. Organization membership
+          # alone doesn't count, and a change request from someone whose permission is unknown blocks.
+          echo '{}' > "$RUNNER_TEMP/permissions.json"
+          jq -r '.[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED") | .user.login' "$RUNNER_TEMP/reviews.json" | sort -u |
+            while read -r login; do
+              level="$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission 2> /dev/null || echo unknown)"
+              echo "permission: $login $level"
+              jq --arg l "$login" --arg p "$level" '. + {($l): $p}' "$RUNNER_TEMP/permissions.json" > "$RUNNER_TEMP/permissions.next"
+              mv "$RUNNER_TEMP/permissions.next" "$RUNNER_TEMP/permissions.json"
+            done
+
+      - name: Run gate
+        id: gate
+        if: steps.author.outputs.gated == 'true'
+        env:
+          CLI: ${{ github.workspace }}/gate/packages/supply-chain/src/cli.ts
+          GH_TOKEN: ${{ github.token }}
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LOW: ${{ inputs.low }}
+          HIGH: ${{ inputs.high }}
+          TIMEOUT_MS: ${{ inputs.timeout_ms }}
+        run: |
+          set -u
+          report="$RUNNER_TEMP/supply-chain-report.json"
+          rm -f "$report"
+          # PR metadata uses --flag=value so a title that starts with a dash stays a value.
+          args=(
+            --diff "$RUNNER_TEMP/pr.diff"
+            --package-diff "$RUNNER_TEMP/packages.diff"
+            --repo "$GITHUB_WORKSPACE/pr"
+            "--base-rev=$MERGE_BASE"
+            "--head-rev=$HEAD_SHA"
+            --evidence "$RUNNER_TEMP/evidence.jsonl"
+            --verify-actions
+            --reviews "$RUNNER_TEMP/reviews.json"
+            --reviewer-permissions "$RUNNER_TEMP/permissions.json"
+            "--head-sha=$HEAD_SHA"
+            "--maintainer=$MAINTAINERS_CSV"
+            --json "$report"
+            --xray-on-risk
+            --annotations
+            "--title=$PR_TITLE"
+            "--author=$PR_AUTHOR"
+            "--head-ref=$HEAD_REF"
+            "--base-ref=$BASE_REF"
+          )
+          if [ -n "$LOW" ]; then args+=("--low=$LOW"); fi
+          if [ -n "$HIGH" ]; then args+=("--high=$HIGH"); fi
+          if [ -n "$TIMEOUT_MS" ]; then args+=("--timeout-ms=$TIMEOUT_MS"); fi
+          while read -r gap; do
+            if [ -n "$gap" ]; then args+=("--incomplete=$gap"); fi
+          done < "$RUNNER_TEMP/gaps.txt"
+          code=0
+          bun "$CLI" gate "${args[@]}" || code=$?
+          # The exit status and the report have to agree before the check can pass. Exit 0 only
+          # counts with a report that says exit 0 and a passing decision, which is
+          # auto-merge-safe, or human-review that a maintainer approval cleared. A missing
+          # report, a report from another exit status, or any other status fails the check, and
+          # the decision output then reads unknown.
+          problem=""
+          if [ ! -s "$report" ]; then
+            problem="the gate wrote no report (exit $code)"
+          elif ! jq -e --argjson code "$code" '.exitCode == $code' "$report" > /dev/null 2>&1; then
+            problem="the gate's exit status $code doesn't match its report"
+          elif [ "$code" -eq 0 ] && ! jq -e '.decision == "auto-merge-safe" or (.decision == "human-review" and .clearedBy != null)' "$report" > /dev/null; then
+            problem="gate exited 0 without a passing report"
+          elif [ "$code" -ne 0 ] && [ "$code" -ne 1 ] && [ "$code" -ne 2 ]; then
+            problem="the gate exited with unexpected status $code"
+          fi
+          if [ -n "$problem" ]; then
+            echo "decision=unknown" >> "$GITHUB_OUTPUT"
+            echo "::error title=supply-chain::$problem"
+            exit 1
+          fi
+          decision="$(jq -r '.decision' "$report")"
+          case "$decision" in
+            auto-merge-safe | human-review | block-and-escalate) ;;
+            *) decision=unknown ;;
+          esac
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Upload gate report
+        if: always() && steps.author.outputs.gated == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supply-chain-report
+          path: ${{ runner.temp }}/supply-chain-report.json
+          if-no-files-found: warn
+          retention-days: 30

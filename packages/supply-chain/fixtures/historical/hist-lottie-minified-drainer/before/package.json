@@ -1,0 +1,9 @@
+{
+  "name": "jev-hist-lottie",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@jev-fixtures/lottie-view": "^2.0.4"
+  }
+}

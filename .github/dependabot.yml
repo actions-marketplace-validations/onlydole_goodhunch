@@ -1,0 +1,25 @@
+# Keeps Dependabot away from the test fixtures.
+#
+# The supply-chain fixtures are frozen before and after snapshots of real dependency bumps, some
+# of them known-malicious releases. Their package.json and package-lock.json files are test data.
+# Nothing installs them, and an update would change the bytes the tests and replays compare.
+#
+# This entry claims every fixture directory for the npm ecosystem and then ignores every
+# dependency in it. An ignore rule without versions or update-types applies to version updates
+# and to security updates, so neither kind opens a pull request there. The limit of zero is a
+# second stop for version updates.
+#
+# This file doesn't turn on version updates for the workspace itself. Add entries for `bun` and
+# `github-actions` when that is wanted, and give each of them the same fixture path under
+# `exclude-paths`.
+
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /packages/*/fixtures/**
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"

@@ -1,0 +1,12 @@
+{
+  "id": "quarry-flag-rename",
+  "project": "quarry",
+  "title": "Rename --out-dir to --output",
+  "labels": {
+    "text": {
+      "README.md": true,
+      "docs/deploy.md": false,
+      "docs/upgrading.md": false
+    }
+  }
+}

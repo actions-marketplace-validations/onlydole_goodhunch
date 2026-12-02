@@ -1,0 +1,9 @@
+{
+  "title": "JWT signature bypass via alg=none in verifyToken()",
+  "severity": "critical",
+  "cvss_score": 9.8,
+  "weakness": "CWE-347",
+  "description": "The `verifyToken()` function in lib/auth/jwt.ts accepts tokens whose header sets `alg` to `none`. At lib/auth/jwt.ts:44 the code calls `jwt.decode()` instead of `jwt.verify()` when the algorithm field is missing, so an attacker could potentially forge tokens for any user. This may allow complete authentication bypass and access to admin endpoints such as `AdminController.deleteUser()`.",
+  "steps_to_reproduce": "1. Obtain any valid JWT from the application.\n2. Change the header to {\"alg\":\"none\"} and the payload role to admin.\n3. Remove the signature and send the token in the Authorization header to <TARGET_ENDPOINT>.\n4. Observe that the request is accepted.",
+  "impact": "Full account takeover and privilege escalation for every user of the application."
+}

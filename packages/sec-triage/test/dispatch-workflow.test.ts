@@ -1,0 +1,74 @@
+import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { git, gitRepo } from "./helpers.ts";
+
+const WORKFLOW = join(import.meta.dir, "..", "..", "..", ".github", "workflows", "sec-triage.yml");
+
+function collectStepScript(): string {
+  const lines = readFileSync(WORKFLOW, "utf8").split("\n");
+  const start = lines.findIndex((l) => l.trim() === "- name: Collect report");
+  const runAt = lines.findIndex((l, i) => i > start && l.trim() === "run: |");
+  const body: string[] = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line.trim().length > 0 && !line.startsWith("          ")) break;
+    body.push(line.slice(10));
+  }
+  return body.join("\n");
+}
+
+function dispatch(root: string, reportPath: string) {
+  const workspace = realpathSync(root);
+  const temp = mkdtempSync(join(tmpdir(), "sec-triage-dispatch-"));
+  const envFile = join(temp, "env");
+  writeFileSync(envFile, "");
+  const proc = spawnSync("bash", ["-eo", "pipefail", "-c", collectStepScript()], {
+    cwd: workspace,
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_WORKSPACE: workspace, RUNNER_TEMP: temp, GITHUB_ENV: envFile, REPORT_PATH: reportPath, ISSUE_NUMBER: "" },
+  });
+  const workDir = join(temp, "sec-triage");
+  const copied = ["report.md", "report.json"].map((f) => join(workDir, f)).filter((f) => existsSync(f));
+  return { status: proc.status, copied };
+}
+
+describe("dispatch report_path reads the Git index by exact literal path", () => {
+  test("a glob path can't pull in an ignored file", () => {
+    const root = gitRepo();
+    mkdirSync(join(root, "reports"));
+    writeFileSync(join(root, "reports", "demo.md"), "# tracked\n");
+    git(root, "add", "reports/demo.md");
+    writeFileSync(join(root, "reports", "*"), "ignored secret\n");
+    const run = dispatch(root, "reports/*");
+    expect(run.status).not.toBe(0);
+    expect(run.copied).toEqual([]);
+  });
+
+  test("a dot-dot path through a symlinked directory is refused", () => {
+    const root = gitRepo();
+    writeFileSync(join(root, "report.md"), "# tracked\n");
+    git(root, "add", "report.md");
+    mkdirSync(join(root, "actual", "subdir"), { recursive: true });
+    writeFileSync(join(root, "actual", "report.md"), "ignored secret\n");
+    symlinkSync("actual/subdir", join(root, "alias"));
+    const run = dispatch(root, "alias/../report.md");
+    expect(run.status).not.toBe(0);
+    expect(run.copied).toEqual([]);
+  });
+
+  test("a tracked symlink is refused and a tracked regular file is copied from its blob", () => {
+    const root = gitRepo();
+    mkdirSync(join(root, "reports"));
+    writeFileSync(join(root, "reports", "demo.md"), "# tracked\n");
+    symlinkSync("demo.md", join(root, "reports", "link.md"));
+    git(root, "add", "reports/demo.md", "reports/link.md");
+    expect(dispatch(root, "reports/link.md").status).not.toBe(0);
+    writeFileSync(join(root, "reports", "demo.md"), "# edited after staging\n");
+    const ok = dispatch(root, "reports/demo.md");
+    expect(ok.status).toBe(0);
+    expect(ok.copied.length).toBe(1);
+    expect(readFileSync(ok.copied[0] ?? "", "utf8")).toBe("# tracked\n");
+  });
+});

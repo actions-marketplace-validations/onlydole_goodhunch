@@ -1,0 +1,13 @@
+{
+  "id": "beacon-muted-contrast",
+  "project": "beacon",
+  "title": "Lighten the muted text color on the status dashboard",
+  "labels": {
+    "text": {
+      "docs/dashboard.md": false
+    },
+    "visual": {
+      "docs/img/status.png": true
+    }
+  }
+}

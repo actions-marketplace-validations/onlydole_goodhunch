@@ -1,0 +1,10 @@
+{
+  "name": "jev-fixture-obfuscated-loader",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@jev-fixtures/str-pad-utils": "^3.0.1",
+    "picocolors": "^1.1.1"
+  }
+}

@@ -1,0 +1,584 @@
+# docs-drift, stage 2 of 2, as a reusable workflow for any repository.
+#
+# Call it from a workflow_run workflow on the default branch, after a stage 1 workflow that runs
+# the actions/docs-drift-deterministic action. See actions/README.md for the caller.
+#
+# Credential boundary: workflow_run always runs the caller from the default branch, and the
+# caller pins this file to a full commit SHA. The docs-drift code is checked out from this file's
+# own repository and commit (job.workflow_repository and job.workflow_sha), never from the
+# caller and never from the pull request. A PR can't change what runs next to the key.
+#
+# The work is split across three jobs on separate runners.
+#
+# prepare has no secrets and a read-only token. It checks every input, confirms through the
+# GitHub API that the inputs describe the run that triggered the caller, and looks up the open
+# PR, so the head, base, and draft state come from GitHub and never from the stage 1 artifact.
+# It checks out the PR head, builds the diff with attributes from the base commit, and bundles
+# the head's regular files plus size-capped screenshot captures. Nothing from the PR is
+# installed, built, or run. The checkout opts in to fork code for that reason.
+#
+# jev holds the key. It never touches git or the PR's repository, only the bundle from prepare.
+# Dependencies install from the pinned checkout without lifecycle scripts, the key reaches only
+# the presence check and the step that calls Jev, and workflow commands are off while that step
+# prints output derived from the PR. Its token can only read contents.
+#
+# publish has no secrets. It confirms the PR is still open, not a draft, and on the same head
+# and base branch, rebuilds the diff against the live base tip with the same script, and posts
+# the check run only when the bytes match what jev analyzed and neither changed again since.
+#
+# The key's only source is an environment in the calling repository whose deployment branches
+# are limited to the default branch. GitHub hands a reusable workflow only the secrets its
+# caller passes, so the caller still passes TYPESAFE_API_KEY by name and never uses
+# `secrets: inherit`. Because the job names the environment, that name resolves to the
+# environment's value, which wins over a repository or organization secret of the same name.
+# Keep no repository copy, so an environment without the secret means no key.
+# Only the jev job names that environment, so only that job can read the key. It sets
+# `deployment: false`, which skips deployment records. GitHub fails such a job at once when the
+# environment has custom deployment protection rules, so protect the environment with
+# deployment branch policies or required reviewers instead.
+#
+# Results land as a "docs-drift / jev" check run on the PR head, with a template-driven summary
+# and annotations. Nothing is posted as a comment. The check is neutral or green while fail_on
+# is never, which is the shadow mode to start in.
+#
+# The calling job grants actions read, checks write, contents read, and pull-requests read.
+# Needs github.com and runner 2.334.0 or later for the job.workflow_* properties.
+
+name: reusable docs-drift jev
+
+on:
+  workflow_call:
+    inputs:
+      workflow_run_id:
+        description: ID of the stage 1 run that triggered the caller. Pass github.event.workflow_run.id.
+        required: true
+        type: string
+      head_sha:
+        description: Head commit of that run. Pass github.event.workflow_run.head_sha.
+        required: true
+        type: string
+      stage1_workflow_path:
+        description: Path of the stage 1 workflow file in the calling repository.
+        required: false
+        type: string
+        default: .github/workflows/docs-drift.yml
+      environment:
+        description: Environment that holds TYPESAFE_API_KEY. Limit its deployment branches to the default branch, and give it no custom deployment protection rules, which deployment false can't satisfy.
+        required: false
+        type: string
+        default: docs-drift-jev
+      max_candidates:
+        description: Most docs sent to Jev for one PR, from 1 to 999.
+        required: false
+        type: string
+        default: "25"
+      low:
+        description: Clear threshold from 0 to 1. Empty keeps the tool default.
+        required: false
+        type: string
+        default: ""
+      high:
+        description: Flag threshold from 0 to 1. Empty keeps the tool default.
+        required: false
+        type: string
+        default: ""
+      fail_on:
+        description: >-
+          When the check run concludes as failure. Use never for shadow mode, error for
+          deterministic errors, or flag for errors and flagged docs.
+        required: false
+        type: string
+        default: never
+      exclude:
+        description: One repo-relative path docs-drift ignores. Empty keeps every file.
+        required: false
+        type: string
+        default: ""
+    secrets:
+      TYPESAFE_API_KEY:
+        description: TypeSafe API key. Pass it by name. The job reads the value from the environment input, which wins over a repository secret of the same name.
+        required: false
+
+permissions: {}
+
+env:
+  DOCS_DRIFT_EXCLUDE: ${{ inputs.exclude }}
+
+jobs:
+  prepare:
+    name: Prepare PR data
+    # Stage 2 only makes sense after a stage 1 run. Any other trigger does nothing.
+    if: github.event_name == 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # find the PR for this head
+      actions: read # read the stage 1 run and download its artifact
+    outputs:
+      ready: ${{ steps.pr.outputs.ready }}
+      number: ${{ steps.pr.outputs.number }}
+      base_ref: ${{ steps.pr.outputs.base_ref }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      diff_sha256: ${{ steps.bundle.outputs.diff_sha256 }}
+    steps:
+      # Every input reaches the shell through env, and is checked here before any job uses it.
+      # jev and publish only run after this step passes. Values are never echoed.
+      - name: Validate inputs
+        env:
+          RUN_ID: ${{ inputs.workflow_run_id }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          STAGE1_PATH: ${{ inputs.stage1_workflow_path }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          MAX_CANDIDATES: ${{ inputs.max_candidates }}
+          LOW: ${{ inputs.low }}
+          HIGH: ${{ inputs.high }}
+          FAIL_ON: ${{ inputs.fail_on }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error title=docs-drift::$1"
+            exit 1
+          }
+          [[ "$RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]] || fail "workflow_run_id must be a run ID in digits."
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "head_sha must be a full 40-character lowercase commit SHA."
+          [[ "$STAGE1_PATH" =~ ^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$ ]] || fail "stage1_workflow_path must be a workflow file directly under .github/workflows."
+          [[ "$ENVIRONMENT" =~ ^[A-Za-z0-9._-]{1,255}$ ]] || fail "environment must be a name made of letters, digits, dots, dashes, and underscores."
+          [[ "$MAX_CANDIDATES" =~ ^[1-9][0-9]{0,2}$ ]] || fail "max_candidates must be a whole number from 1 to 999."
+          probability='^(0(\.[0-9]{1,6})?|1(\.0{1,6})?)$'
+          [ -z "$LOW" ] || [[ "$LOW" =~ $probability ]] || fail "low must be a number from 0 to 1."
+          [ -z "$HIGH" ] || [[ "$HIGH" =~ $probability ]] || fail "high must be a number from 0 to 1."
+          if [ -n "$LOW" ] && [ -n "$HIGH" ] && ! awk -v l="$LOW" -v h="$HIGH" 'BEGIN { exit !(l + 0 <= h + 0) }'; then
+            fail "low must not exceed high."
+          fi
+          case "$FAIL_ON" in
+            never | error | flag) ;;
+            *) fail "fail_on must be never, error, or flag." ;;
+          esac
+          case "$DOCS_DRIFT_EXCLUDE" in
+            *$'\n'* | *$'\r'* | /* | -* | :* | .. | ../* | */.. | */../*)
+              fail "exclude must be one repo-relative path."
+              ;;
+          esac
+          # The inputs must describe the run that triggered the caller, not some other run.
+          [ "$RUN_ID" = "$EVENT_RUN_ID" ] || fail "workflow_run_id isn't the run that triggered this workflow. Pass github.event.workflow_run.id."
+          [ "$HEAD_SHA" = "$EVENT_HEAD_SHA" ] || fail "head_sha isn't the head of the run that triggered this workflow. Pass github.event.workflow_run.head_sha."
+
+      - name: Find the open PR for this head
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.workflow_run_id }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          STAGE1_PATH: ${{ inputs.stage1_workflow_path }}
+        run: |
+          set -euo pipefail
+          skip() {
+            echo "::notice title=docs-drift::$1"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          # Open PRs whose head is this commit, from any fork or branch, drafts included. A check run
+          # lands on the commit, so it shows on each of them. The commit's own pulls endpoint can list
+          # only the merged PR that introduced a commit, so this pages through every open PR instead.
+          # Succeeds only when that set is exactly PR $1, and fails when the listing fails.
+          only_pr_at_head() {
+            local found
+            gh api --paginate --slurp -X GET "repos/${REPO}/pulls" -f state=open -f per_page=100 > "$RUNNER_TEMP/open-prs.json" &&
+              found=$(jq -c --arg sha "$HEAD_SHA" '[.[][] | select(.head.sha == $sha) | .number] | sort' "$RUNNER_TEMP/open-prs.json") &&
+              [ "$found" = "[$1]" ]
+          }
+          # The stage 1 run is read from the API, so its event, result, file, and head come from
+          # GitHub. Same-repo runs list their PR in pull_requests. Fork runs leave it empty.
+          gh api "repos/${REPO}/actions/runs/${RUN_ID}" > "$RUNNER_TEMP/run.json"
+          field() { jq -r "$1 // \"\"" "$RUNNER_TEMP/run.json"; }
+          if [ "$(field .head_sha)" != "$HEAD_SHA" ]; then
+            echo "::error title=docs-drift::Run ${RUN_ID} doesn't have head ${HEAD_SHA}."
+            exit 1
+          fi
+          run_path="$(field .path)"
+          if [ "${run_path%%@*}" != "$STAGE1_PATH" ]; then
+            skip "Run ${RUN_ID} isn't a run of ${STAGE1_PATH}, so Jev is skipped."
+          fi
+          if [ "$(field .event)" != "pull_request" ] || [ "$(field .conclusion)" != "success" ]; then
+            skip "Run ${RUN_ID} isn't a successful pull_request run, so Jev is skipped."
+          fi
+          head_repo="$(field .head_repository.full_name)"
+          head_owner="$(field .head_repository.owner.login)"
+          head_branch="$(field .head_branch)"
+          run_prs="$(jq -c '.pull_requests // []' "$RUNNER_TEMP/run.json")"
+          gh api -X GET "repos/${REPO}/pulls" -f state=open -f head="${head_owner}:${head_branch}" -f per_page=100 > "$RUNNER_TEMP/prs.json"
+          jq --arg sha "$HEAD_SHA" --arg repo "$head_repo" \
+            '[.[] | select(.head.sha == $sha and .head.repo.full_name == $repo and .draft == false)]' \
+            "$RUNNER_TEMP/prs.json" > "$RUNNER_TEMP/matches.json"
+          matches=$(jq length "$RUNNER_TEMP/matches.json")
+          if [ "$matches" -ne 1 ]; then
+            skip "${matches} open, non-draft PRs have head ${HEAD_SHA}, so Jev is skipped. It runs only when exactly one does."
+          fi
+          number=$(jq '.[0].number' "$RUNNER_TEMP/matches.json")
+          # The lookup above only sees one owner and branch. Each PR that shares this head can
+          # have its own base and diff, so Jev runs only when this PR is the only one.
+          if ! only_pr_at_head "$number"; then
+            skip "PR #${number} isn't the only open PR with head ${HEAD_SHA}, or the open PRs couldn't be listed, so Jev is skipped."
+          fi
+          if [ "$(jq length <<< "$run_prs")" -gt 0 ] && ! jq -e --argjson n "$number" 'any(.[]; .number == $n)' <<< "$run_prs" > /dev/null; then
+            skip "PR #${number} isn't the PR stage 1 ran for, so Jev is skipped."
+          fi
+          mkdir -p "$RUNNER_TEMP/bundle"
+          base_ref=$(jq -r '.[0].base.ref' "$RUNNER_TEMP/matches.json")
+          jq --arg sha "$HEAD_SHA" '.[0] | {number: .number, head_sha: $sha, base_ref: .base.ref}' \
+            "$RUNNER_TEMP/matches.json" > "$RUNNER_TEMP/bundle/meta.json"
+          {
+            echo "base_ref=${base_ref}"
+            echo "number=${number}"
+            echo "head_sha=${HEAD_SHA}"
+            echo "ready=true"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check out the PR head as data
+        if: steps.pr.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+          # This job has no secrets and a read-only token, and it never runs PR code.
+          allow-unsafe-pr-checkout: true
+
+      # The tool comes from this workflow file's own repository and commit, which the caller
+      # pinned. github.workflow_sha would name the caller's commit instead.
+      - name: Check out the pinned tool
+        if: steps.pr.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+
+      - name: Build the diff and the file bundle
+        id: bundle
+        if: steps.pr.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ steps.pr.outputs.base_ref }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          bundle="$RUNNER_TEMP/bundle"
+          # The PR's base.sha can lag the base branch, so read the branch tip, after checkout.
+          base_path=$(jq -rn --arg r "$BASE_REF" '$r | split("/") | map(@uri) | join("/")')
+          base_tip=$(gh api "repos/${REPO}/git/ref/heads/${base_path}" --jq .object.sha)
+          if ! git -C pr cat-file -e "${base_tip}^{commit}" 2>/dev/null; then
+            echo "::error::${BASE_REF} moved to ${base_tip} during checkout. Rerun this workflow."
+            exit 1
+          fi
+          tool/.github/scripts/docs-drift-diff.sh pr "$base_tip" "$HEAD_SHA" "$DOCS_DRIFT_EXCLUDE" "$bundle/pr.diff"
+          echo "diff_sha256=$(sha256sum "$bundle/pr.diff" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          git -C pr ls-tree -r -z HEAD | while IFS= read -r -d '' entry; do
+            case "$entry" in 100644\ *|100755\ *) printf '%s\0' "${entry#*$'\t'}" ;; esac
+          done > "$RUNNER_TEMP/files.list"
+          # --verbatim-files-from keeps a file name that starts with a dash from being read as
+          # a tar option. It has to come before -T.
+          tar -C pr --null --verbatim-files-from -T "$RUNNER_TEMP/files.list" -cf "$bundle/tree.tar"
+          size=$(stat -c %s "$bundle/tree.tar")
+          if [ "$size" -gt 524288000 ]; then
+            echo "::error::The PR head is ${size} bytes of regular files, over the 500 MB bundle limit."
+            exit 1
+          fi
+
+      - name: Add size-capped captures to the bundle
+        if: steps.pr.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.workflow_run_id }}
+        run: |
+          gh api "repos/${REPO}/actions/runs/${RUN_ID}/artifacts" \
+            --jq '[.artifacts[] | select(.name == "docs-drift-input" and .expired == false)] | first // empty | "\(.id) \(.size_in_bytes)"' \
+            > "$RUNNER_TEMP/input.txt"
+          if [ ! -s "$RUNNER_TEMP/input.txt" ]; then
+            exit 0
+          fi
+          read -r id size < "$RUNNER_TEMP/input.txt"
+          if [ "$size" -gt 209715200 ]; then
+            echo "::warning::docs-drift-input is ${size} bytes, over the 200 MB limit, so screenshots are skipped."
+            exit 0
+          fi
+          if ! curl -sSfL --max-filesize 209715200 -H "Authorization: Bearer ${GH_TOKEN}" \
+            -o "$RUNNER_TEMP/input.zip" "https://api.github.com/repos/${REPO}/actions/artifacts/${id}/zip"; then
+            echo "::warning::Couldn't download docs-drift-input, so screenshots are skipped."
+            exit 0
+          fi
+          # Extracts captures/ entries under a budget, so a ZIP that lies about its sizes can't
+          # fill the disk or stall the job. Skips links, absolute paths, and .. segments. Any
+          # failure drops the captures and keeps the text checks.
+          if ! (ulimit -v 2097152 && timeout 120 python3 -I - "$RUNNER_TEMP/input.zip" "$RUNNER_TEMP/bundle/captures") <<'PY'
+          import os, stat, sys, zipfile
+          src, dest = sys.argv[1], sys.argv[2]
+          MAX_FILE, MAX_KEPT, MAX_READ = 20 * 2**20, 200 * 2**20, 400 * 2**20
+          MAX_KEPT_FILES, MAX_ENTRIES = 500, 5000
+          kept_bytes = read_bytes = kept = 0
+          seen = set()
+          archive = zipfile.ZipFile(src)
+          entries = archive.infolist()
+          if len(entries) > MAX_ENTRIES:
+              print(f"::warning::docs-drift-input has {len(entries)} entries, over {MAX_ENTRIES}, so screenshots are skipped.")
+              sys.exit(1)
+          for info in entries:
+              raw = info.orig_filename
+              parts = raw.split("/")
+              if info.is_dir() or parts[0] != "captures" or len(parts) < 2:
+                  continue
+              if any(c in raw for c in "\\\0\n\r") or any(p in ("", ".", "..") for p in parts[1:]):
+                  continue
+              if stat.S_ISLNK(info.external_attr >> 16) or info.flag_bits & 0x1:
+                  continue
+              if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                  continue
+              if info.file_size > MAX_FILE or kept >= MAX_KEPT_FILES:
+                  continue
+              rel = "/".join(parts[1:])
+              prefixes = {"/".join(parts[1:i]) for i in range(2, len(parts))}
+              if rel in seen or any(p in seen for p in prefixes) or any(s.startswith(rel + "/") for s in seen):
+                  continue
+              out = os.path.join(dest, *parts[1:])
+              written, over = 0, False
+              os.makedirs(os.path.dirname(out), exist_ok=True)
+              with archive.open(info) as reader, open(out, "wb") as writer:
+                  while chunk := reader.read(1 << 20):
+                      written += len(chunk)
+                      read_bytes += len(chunk)
+                      if written > MAX_FILE or kept_bytes + written > MAX_KEPT or read_bytes > MAX_READ:
+                          over = True
+                          break
+                      writer.write(chunk)
+              if over:
+                  os.remove(out)
+                  if read_bytes > MAX_READ or kept_bytes + written > MAX_KEPT:
+                      print(f"::warning::Stopped adding captures after reading {read_bytes} bytes.")
+                      break
+                  continue
+              seen.add(rel)
+              kept_bytes += written
+              kept += 1
+          PY
+          then
+            echo "::warning::Couldn't read docs-drift-input, so screenshots are skipped."
+            rm -rf "$RUNNER_TEMP/bundle/captures"
+          fi
+
+      - name: Upload the bundle
+        if: steps.pr.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-drift-prepared
+          path: ${{ runner.temp }}/bundle
+          retention-days: 1
+
+  jev:
+    name: Jev checks
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job names the environment, so only this job can read the key.
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+    permissions:
+      contents: read
+    outputs:
+      ran: ${{ steps.key.outputs.present }}
+    steps:
+      - name: Check for the API key
+        id: key
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+        run: |
+          if [ -z "$TYPESAFE_API_KEY" ]; then
+            echo "::notice title=docs-drift::TYPESAFE_API_KEY is not set, so only the deterministic stage 1 checks ran."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the pinned tool
+        if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+
+      - name: Download the bundle
+        if: steps.key.outputs.present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-drift-prepared
+          path: ${{ runner.temp }}/bundle
+
+      - name: Unpack the PR files
+        if: steps.key.outputs.present == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/pr"
+          tar -xf "$RUNNER_TEMP/bundle/tree.tar" -C "$RUNNER_TEMP/pr" --no-same-owner --no-same-permissions
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: steps.key.outputs.present == 'true'
+        with:
+          bun-version: 1.4.4
+
+      - name: Install pinned dependencies
+        if: steps.key.outputs.present == 'true'
+        working-directory: tool
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # The check never fails here. fail_on is applied by publish, as the check run's conclusion.
+      - name: Run Jev checks
+        if: steps.key.outputs.present == 'true'
+        working-directory: tool
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          MAX_CANDIDATES: ${{ inputs.max_candidates }}
+          LOW: ${{ inputs.low }}
+          HIGH: ${{ inputs.high }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/bundle"
+          out="$RUNNER_TEMP/docs-drift"
+          mkdir -p "$out"
+          args=(check --repo "$RUNNER_TEMP/pr" --diff "$bundle/pr.diff" "--max-candidates=$MAX_CANDIDATES" --fail-on never
+            --json "$out/report.json" --markdown "$out/report.md" --check-run "$out/check-run.json")
+          if [ -n "$DOCS_DRIFT_EXCLUDE" ]; then args+=("--exclude=$DOCS_DRIFT_EXCLUDE"); fi
+          if [ -n "$LOW" ]; then args+=("--low=$LOW"); fi
+          if [ -n "$HIGH" ]; then args+=("--high=$HIGH"); fi
+          if [ -d "$bundle/captures" ]; then
+            args+=(--fresh "$bundle/captures" --overlays "$out/overlays" --png)
+          fi
+          stop="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop}"
+          code=0
+          bun packages/docs-drift/src/cli.ts "${args[@]}" || code=$?
+          echo "::${stop}::"
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=docs-drift::The Jev checks exited with status ${code}."
+            exit 1
+          fi
+          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always() && steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-drift-jev-report
+          path: ${{ runner.temp }}/docs-drift
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    name: Publish the check run
+    needs: [prepare, jev]
+    if: needs.jev.result == 'success' && needs.jev.outputs.ran == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # confirm the PR before publishing
+      checks: write # publish the check run on the PR head
+    steps:
+      - name: Check out the pinned tool
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+
+      - name: Check out the PR head as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.head_sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+          # This job has no TypeSafe key, and it never runs PR code.
+          allow-unsafe-pr-checkout: true
+
+      - name: Download the report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-drift-jev-report
+          path: ${{ runner.temp }}/docs-drift
+
+      # The analyzed diff still holds if the same script against the live base tip gives the
+      # same bytes. That covers retargets, stacked merges, and base attribute changes alike.
+      # The PR and tip are read again right before posting, which leaves only the gap between
+      # that read and the POST request.
+      - name: Confirm the diff is unchanged and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          NUMBER: ${{ needs.prepare.outputs.number }}
+          BASE_REF: ${{ needs.prepare.outputs.base_ref }}
+          ANALYZED: ${{ needs.prepare.outputs.diff_sha256 }}
+          FAIL_ON: ${{ inputs.fail_on }}
+        run: |
+          set -euo pipefail
+          skip() {
+            echo "::notice title=docs-drift::$1"
+            exit 0
+          }
+          base_path=$(jq -rn --arg r "$BASE_REF" '$r | split("/") | map(@uri) | join("/")')
+          pr_state() { gh api "repos/${REPO}/pulls/${NUMBER}" --jq '"\(.state) \(.draft) \(.head.sha) \(.base.ref)"'; }
+          base_tip() { gh api "repos/${REPO}/git/ref/heads/${base_path}" --jq .object.sha; }
+          # Open PRs whose head is this commit, from any fork or branch, drafts included. A check run
+          # lands on the commit, so it shows on each of them. The commit's own pulls endpoint can list
+          # only the merged PR that introduced a commit, so this pages through every open PR instead.
+          # Succeeds only when that set is exactly PR $1, and fails when the listing fails.
+          only_pr_at_head() {
+            local found
+            gh api --paginate --slurp -X GET "repos/${REPO}/pulls" -f state=open -f per_page=100 > "$RUNNER_TEMP/open-prs.json" &&
+              found=$(jq -c --arg sha "$HEAD_SHA" '[.[][] | select(.head.sha == $sha) | .number] | sort' "$RUNNER_TEMP/open-prs.json") &&
+              [ "$found" = "[$1]" ]
+          }
+          want="open false ${HEAD_SHA} ${BASE_REF}"
+          state=$(pr_state)
+          if [ "$state" != "$want" ]; then
+            skip "PR #${NUMBER} changed since prepare (now ${state}), so this result isn't published."
+          fi
+          tip=$(base_tip)
+          if ! git -C pr cat-file -e "${tip}^{commit}" 2>/dev/null; then
+            skip "${BASE_REF} moved during checkout, so this result isn't published."
+          fi
+          tool/.github/scripts/docs-drift-diff.sh pr "$tip" "$HEAD_SHA" "$DOCS_DRIFT_EXCLUDE" "$RUNNER_TEMP/now.diff"
+          if [ "$(sha256sum "$RUNNER_TEMP/now.diff" | cut -d' ' -f1)" != "$ANALYZED" ]; then
+            skip "The PR diff changed since prepare, so this result isn't published."
+          fi
+          if [ "$(pr_state)" != "$want" ] || [ "$(base_tip)" != "$tip" ]; then
+            skip "PR #${NUMBER} or ${BASE_REF} changed while publishing, so this result isn't published."
+          fi
+          if ! only_pr_at_head "$NUMBER"; then
+            skip "PR #${NUMBER} may not be the only open PR with head ${HEAD_SHA}, so this result isn't published."
+          fi
+          # fail_on turns the advisory conclusion into a failure. It reads the counts from the
+          # report the trusted tool wrote, and anything unreadable counts as a failure.
+          case "$FAIL_ON" in
+            never) failing=false ;;
+            error) failing=$(jq '(.summary.deterministicErrors | numbers) > 0' "$RUNNER_TEMP/docs-drift/report.json") || failing=true ;;
+            flag) failing=$(jq '(.summary.deterministicErrors | numbers) as $e | (.summary.flagged | numbers) as $f | ($e > 0 or $f > 0)' "$RUNNER_TEMP/docs-drift/report.json") || failing=true ;;
+            *) failing=true ;;
+          esac
+          if [ "$failing" != "false" ]; then failing=true; fi
+          # The trusted fields go on the right, so they win over any key of the same name in the
+          # report. The report is built from PR content and must not pick the check's name or commit.
+          jq --arg sha "$HEAD_SHA" --argjson failing "$failing" \
+            '. + {name: "docs-drift / jev", head_sha: $sha, status: "completed"} + (if $failing then {conclusion: "failure"} else {} end)' \
+            "$RUNNER_TEMP/docs-drift/check-run.json" > "$RUNNER_TEMP/check-run-payload.json"
+          gh api --method POST "repos/${REPO}/check-runs" --input "$RUNNER_TEMP/check-run-payload.json" --jq .html_url

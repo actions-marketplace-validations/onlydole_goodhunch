@@ -1,0 +1,34 @@
+diff --git a/package-lock.json b/package-lock.json
+index 004d3ee043fb557e2732d2c4a74f9fa65d5f5544..7e4afa596c28e9ba87633b31e69205fa6d5c9cb0 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,13 +9,13 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/ledger-kit": "^4.2.0"
++        "@jev-fixtures/ledger-kit": "^4.2.4"
+       }
+     },
+     "node_modules/@jev-fixtures/ledger-kit": {
+-      "version": "4.2.0",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/ledger-kit/-/ledger-kit-4.2.0.tgz",
+-      "integrity": "sha512-eXSRk2k7+y5moOKvgXyYteFJkrUcEOc+8i0YgVtGvcWlMCBcydykLEVjyrXmfopvGL3sMzXdyo9G86rUkoGZIA==",
++      "version": "4.2.4",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/ledger-kit/-/ledger-kit-4.2.4.tgz",
++      "integrity": "sha512-gZxI5JN3k73mGckuNPTUyE1wK5o9y08Jhb+4/sij714V9tVs3NklVrgdvyDxyDM0JPs170RwpbV1KSstSKxDVg==",
+       "license": "MIT"
+     }
+   }
+diff --git a/package.json b/package.json
+index a95dc43f72de1d3da4e680f47575797fc4c0cf4a..59c61f2e0a105afcb677cb25e53a94cf8dc8300e 100644
+--- a/package.json
++++ b/package.json
+@@ -4,6 +4,6 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/ledger-kit": "^4.2.0"
++    "@jev-fixtures/ledger-kit": "^4.2.4"
+   }
+ }

@@ -1,0 +1,74 @@
+# docs-drift, stage 1 of 2. Runs the deterministic checks on every non-draft pull request.
+#
+# This workflow runs the PR's own code, so it gets no secrets and a read-only token. Anyone who
+# opens a PR can change what it does, which is fine, because it has no secrets.
+# Output is a template-driven Markdown checklist in the job summary, a JSON report artifact, and
+# check annotations on the diff. It never posts comments or generated prose to the PR.
+#
+# It also uploads any fresh screenshot captures as a docs-drift-input artifact.
+# docs-drift-jev.yml (stage 2) runs Jev with TYPESAFE_API_KEY from trusted default-branch code.
+# Stage 2 takes the PR head and base from the GitHub API, and treats the artifact as untrusted,
+# size-capped data.
+#
+# Screenshot drift needs fresh captures. Add a step before "Upload Jev input" that writes them
+# to $RUNNER_TEMP/docs-drift-input/captures at the same repo-relative paths the docs embed (for
+# example with Playwright). When that directory is missing, screenshot checks are skipped.
+
+name: docs-drift
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-drift-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  docs-drift:
+    name: Deterministic checks
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Run deterministic checks
+        run: |
+          out="$RUNNER_TEMP/docs-drift"
+          mkdir -p "$out"
+          # The checkout is GitHub's merge commit, so HEAD^1 is the exact base it merged onto.
+          # --base builds the diff with git and keeps --exclude out of rename detection.
+          bun packages/docs-drift/src/cli.ts check --deterministic-only --repo . --base "HEAD^1" \
+            --exclude packages/docs-drift/fixtures --json "$out/report.json" --markdown "$out/report.md" --annotations
+          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Jev input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-drift-input
+          path: ${{ runner.temp }}/docs-drift-input
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-drift-report
+          path: ${{ runner.temp }}/docs-drift
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,13 @@
+{
+  "id": "tidepool-docs-identical",
+  "project": "tidepool",
+  "title": "Skip refill math when no time has passed",
+  "labels": {
+    "text": {
+      "docs/guide.md": false
+    },
+    "visual": {
+      "docs/img/quickstart.png": false
+    }
+  }
+}

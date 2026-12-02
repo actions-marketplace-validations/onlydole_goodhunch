@@ -1,0 +1,31 @@
+diff --git a/web/src/BetaBanner.tsx b/web/src/BetaBanner.tsx
+new file mode 100644
+index 0000000..f6e4066
+--- /dev/null
++++ b/web/src/BetaBanner.tsx
+@@ -0,0 +1,3 @@
++export function BetaBanner({ text }: { text: string }) {
++  return <div className="banner-beta">{text}</div>;
++}
+diff --git a/web/src/SettingsPanel.tsx b/web/src/SettingsPanel.tsx
+index 909dfbc..ecf00bd 100644
+--- a/web/src/SettingsPanel.tsx
++++ b/web/src/SettingsPanel.tsx
+@@ -1,14 +1,16 @@
++import { BetaBanner } from "./BetaBanner.tsx";
+ import { RegionField, RetryField } from "./fields.tsx";
+ import { t } from "./i18n.ts";
+ 
+ export function SettingsPanel({ onSave }: { onSave: () => void }) {
+   return (
+     <section className="panel">
++      <BetaBanner text="Beta: new settings layout" />
+       <h2>{t("Deploy settings")}</h2>
+       <RegionField />
+       <RetryField defaultValue={3} />
+       <button className="btn-primary" onClick={onSave}>
+-        {t("Save changes")}
++        {t("Apply")}
+       </button>
+     </section>
+   );

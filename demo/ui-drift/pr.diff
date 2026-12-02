@@ -1,0 +1,14 @@
+diff --git a/frontend/src/SettingsPanel.tsx b/frontend/src/SettingsPanel.tsx
+index 1111111..2222222 100644
+--- a/frontend/src/SettingsPanel.tsx
++++ b/frontend/src/SettingsPanel.tsx
+@@ -18,7 +18,7 @@ export function SettingsPanel() {
+   return (
+     <div className="actions">
+-      <button className="btn-secondary">Reset defaults</button>
+-      <button className="btn-primary">Save settings</button>
++      <button className="btn-secondary">Discard draft</button>
++      <button className="btn-primary">Apply & Reload</button>
+     </div>
+   );
+ }

@@ -1,0 +1,34 @@
+diff --git a/package-lock.json b/package-lock.json
+index 1b95b388b24706ef0db38c04487d0cfd369de895..8efb0e5c81b63342ffe9093bae25ecd9fd4873a2 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,13 +9,13 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/ipc-node": "^10.1.0"
++        "@jev-fixtures/ipc-node": "^10.1.1"
+       }
+     },
+     "node_modules/@jev-fixtures/ipc-node": {
+-      "version": "10.1.0",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/ipc-node/-/ipc-node-10.1.0.tgz",
+-      "integrity": "sha512-WOPk7a5KS2nf5Vlf3IKwazc970aCabDJTh/ORLyP8HSRl2nPkHEb1YCU4010dFKidBcB6ckU1Ccq0QgLha62Rw==",
++      "version": "10.1.1",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/ipc-node/-/ipc-node-10.1.1.tgz",
++      "integrity": "sha512-4KwkGueIEsXl06J2je7bL6K0sEiVkUOIBB0uCi6tQaS/U8hABHr7l7KJW7vSd6mNJ4RMbZiB9yUSBH8YQ/Rj2g==",
+       "license": "MIT"
+     }
+   }
+diff --git a/package.json b/package.json
+index 53b1345a9aaabeb9249a2e0daaa7e9c6c1bdc766..d7d76c5622834e5598ffdea01d3b7a307cf1b49c 100644
+--- a/package.json
++++ b/package.json
+@@ -4,6 +4,6 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/ipc-node": "^10.1.0"
++    "@jev-fixtures/ipc-node": "^10.1.1"
+   }
+ }

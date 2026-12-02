@@ -1,0 +1,36 @@
+diff --git a/package-lock.json b/package-lock.json
+index 7868627f8a6a39912f1a6c21dd9f00f2d13dcae9..44acc0e871e12fb7b9352e7c91a8ccf3f4597562 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,14 +9,14 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/left-pad-esm": "^1.2.0",
++        "@jev-fixtures/left-pad-esm": "^1.2.1",
+         "picocolors": "^1.1.1"
+       }
+     },
+     "node_modules/@jev-fixtures/left-pad-esm": {
+-      "version": "1.2.0",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/left-pad-esm/-/left-pad-esm-1.2.0.tgz",
+-      "integrity": "sha512-4nG2ahpBElVchmezyNztnj12XP1FOqNkwpf99OKPWqoY7xj2YiIM7hsrgufeDSuZ7W6Q8EHnVOi9/IoEYKOMZg==",
++      "version": "1.2.1",
++      "resolved": "http://registry.npmjs-mirror.example/@jev-fixtures/left-pad-esm/-/left-pad-esm-1.2.1.tgz",
++      "integrity": "sha512-YMYx0TZKjRw2KInggRLJRipIMED2zN1rX+z229UxZU7XR3mP5ghFL3KmVy3g8IHyuWVRpuFKkZ4EsG6lqCz/Ug==",
+       "license": "MIT"
+     },
+     "node_modules/picocolors": {
+diff --git a/package.json b/package.json
+index b5a9ddf4338e382ef648c5415f8fb691b854d2aa..7e897346da99f876a0e06b1c31317703fa56aff6 100644
+--- a/package.json
++++ b/package.json
+@@ -4,7 +4,7 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/left-pad-esm": "^1.2.0",
++    "@jev-fixtures/left-pad-esm": "^1.2.1",
+     "picocolors": "^1.1.1"
+   }
+ }

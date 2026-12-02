@@ -1,0 +1,12 @@
+{
+  "name": "lanternctl",
+  "version": "1.4.0",
+  "type": "module",
+  "bin": { "lanternctl": "src/cli/index.ts" },
+  "scripts": {
+    "dev": "vite web",
+    "check": "eslint . && tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p . && vite build web"
+  }
+}

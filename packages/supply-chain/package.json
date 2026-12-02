@@ -1,0 +1,23 @@
+{
+  "name": "@jev-oss/supply-chain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "jev-supply-chain": "./src/cli.ts"
+  },
+  "scripts": {
+    "gate": "bun src/cli.ts gate",
+    "replay": "bun src/cli.ts replay",
+    "smoke": "bun src/cli.ts smoke"
+  },
+  "dependencies": {
+    "@jev-oss/core": "workspace:*",
+    "@typesafe-ai/sdk": "^0.7.0",
+    "yaml": "2.9.1"
+  }
+}

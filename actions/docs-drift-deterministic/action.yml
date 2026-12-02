@@ -1,0 +1,148 @@
+# docs-drift, stage 1 of 2, as a drop-in action for any repository.
+#
+# Runs the deterministic checks on a checked out pull request. It needs no secrets and calls no
+# model, so it is safe on pull_request runs from forks with a read-only token. The checks read
+# the repository as data. Nothing from the pull request is installed, built, or run.
+#
+# The tool is the copy of this repository that GitHub downloaded for the pinned action ref, so
+# the code that runs is the commit named after the @ in the caller's `uses` line. Pin that ref to
+# a full 40-character commit SHA.
+#
+# Output is a template-driven Markdown checklist in the job summary, a JSON report on disk, and
+# check annotations on the diff. It never posts comments or generated prose.
+#
+# Check out the pull request before this action, with fetch-depth 0 and persist-credentials
+# false. See actions/README.md for a complete workflow.
+
+name: docs-drift deterministic checks
+description: Secretless deterministic docs-drift checks for a pull request, with a job summary, annotations, and a JSON report.
+author: jev-oss
+
+branding:
+  icon: book-open
+  color: gray-dark
+
+inputs:
+  repo:
+    description: Path to the checked out repository, relative to the workspace.
+    required: false
+    default: .
+  base:
+    description: >-
+      Commit to diff against, as git diff <base>...HEAD. The default fits the merge commit that
+      actions/checkout fetches on pull_request, where HEAD^1 is the base the pull request merged onto.
+    required: false
+    default: HEAD^1
+  exclude:
+    description: Repo-relative paths to ignore, one per line.
+    required: false
+    default: ""
+  fail-on:
+    description: >-
+      When to fail the step. Use never to only report, or error to fail when a deterministic
+      error is found. Start with never.
+    required: false
+    default: never
+  bun-version:
+    description: Bun version that runs the tool.
+    required: false
+    default: 1.4.4
+
+outputs:
+  has_errors:
+    description: The string true when at least one deterministic error was found, and false otherwise.
+    value: ${{ steps.check.outputs.has_errors }}
+  report_path:
+    description: Absolute path of the JSON report. The Markdown checklist is report.md in the same directory.
+    value: ${{ steps.check.outputs.report_path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Install the pinned tool without lifecycle scripts
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH/../.."
+        bun install --frozen-lockfile --ignore-scripts
+
+    - name: Run deterministic checks
+      id: check
+      shell: bash
+      env:
+        REPO_DIR: ${{ inputs.repo }}
+        BASE: ${{ inputs.base }}
+        EXCLUDE: ${{ inputs.exclude }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set -euo pipefail
+        case "$FAIL_ON" in
+          never | error) ;;
+          *)
+            echo "::error title=docs-drift::fail-on must be never or error."
+            exit 2
+            ;;
+        esac
+        tool="$(cd "$GITHUB_ACTION_PATH/../.." && pwd -P)"
+        if ! checkout="$(cd -- "$REPO_DIR" 2> /dev/null && pwd -P)"; then
+          echo "::error title=docs-drift::repo must be a checked out directory. Run actions/checkout first."
+          exit 2
+        fi
+        # The base goes to git as a full commit SHA, so an input can't be read as a git option.
+        if ! base_sha="$(git -C "$checkout" rev-parse --verify --quiet --end-of-options "${BASE}^{commit}")" ||
+          ! [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error title=docs-drift::base doesn't name a commit in this checkout. Check out with fetch-depth 0."
+          exit 2
+        fi
+        if ! head_sha="$(git -C "$checkout" rev-parse --verify --quiet "HEAD^{commit}")" ||
+          ! [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error title=docs-drift::The checkout has no HEAD commit. Run actions/checkout first."
+          exit 2
+        fi
+        out="$RUNNER_TEMP/docs-drift"
+        mkdir -p "$out"
+        rm -f "$out/report.json" "$out/report.md" "$out/pr.diff"
+        excludes=()
+        while IFS= read -r path; do
+          path="${path%$'\r'}"
+          if [ -n "$path" ]; then excludes+=("$path"); fi
+        done <<< "$EXCLUDE"
+        # The pinned helper builds the diff with attributes read from the base commit, so a
+        # .gitattributes file in the pull request can't mark changed files binary to hide them.
+        # It also keeps excluded paths out of rename detection and caps the diff at 50 MB.
+        if ! "$tool/.github/scripts/docs-drift-diff.sh" "$checkout" "$base_sha" "$head_sha" "" "$out/pr.diff" ${excludes[@]+"${excludes[@]}"}; then
+          echo "::error title=docs-drift::Couldn't build the pull request diff."
+          exit 1
+        fi
+        args=(check --deterministic-only --repo "$checkout" --diff "$out/pr.diff" "--fail-on=$FAIL_ON"
+          --json "$out/report.json" --markdown "$out/report.md" --annotations)
+        for path in ${excludes[@]+"${excludes[@]}"}; do args+=("--exclude=$path"); done
+        # Bun runs from the pinned tool directory, so it never loads a bunfig.toml or .env file
+        # from the pull request.
+        cd "$tool"
+        code=0
+        bun packages/docs-drift/src/cli.ts "${args[@]}" || code=$?
+        # Exit 1 means the checks ran and fail-on matched. Anything else above 0 is a tool error.
+        if [ "$code" -gt 1 ] || [ ! -s "$out/report.json" ] || [ ! -s "$out/report.md" ]; then
+          echo "::error title=docs-drift::The deterministic checks didn't finish (exit ${code})."
+          exit 1
+        fi
+        has_errors="$(bun -e 'const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(r.summary.deterministicErrors > 0 ? "true" : "false");' "$out/report.json")"
+        case "$has_errors" in
+          true | false) ;;
+          *)
+            echo "::error title=docs-drift::The report has no error count."
+            exit 1
+            ;;
+        esac
+        cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+        {
+          echo "has_errors=$has_errors"
+          echo "report_path=$out/report.json"
+        } >> "$GITHUB_OUTPUT"
+        exit "$code"

@@ -1,0 +1,10 @@
+{
+  "name": "jev-fixture-npm-patch-ms",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "ms": "^2.1.2",
+    "picocolors": "^1.1.1"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "jev-fixture-lockfile-tarball-hijack",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@jev-fixtures/left-pad-esm": "^1.2.1",
+    "picocolors": "^1.1.1"
+  }
+}

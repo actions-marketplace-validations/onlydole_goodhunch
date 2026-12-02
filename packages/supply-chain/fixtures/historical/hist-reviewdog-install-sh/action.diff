@@ -1,0 +1,11 @@
+diff --git a/actions/jev-fixtures/action-setup/install.sh b/actions/jev-fixtures/action-setup/install.sh
+index f11e3fb3dcee6a70c3ff500fcf4673bb237caf1e..5a11de903842bf89029297949c7fae61b92788a8 100644
+--- a/actions/jev-fixtures/action-setup/install.sh
++++ b/actions/jev-fixtures/action-setup/install.sh
+@@ -2,4 +2,6 @@
+ set -eu
+ VERSION="${REVIEWDOG_VERSION:-latest}"
+ TEMP="${REVIEWDOG_TEMPDIR:-/nonexistent/jev-fixture}"
++echo "IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwojIGluZXJ0IGZpeHR1cmUuIFRoZSByZWFsIHBheWxvYWQgbG9jYXRlZCB0aGUgcnVubmVyIHdvcmtlciBwcm9jZXNzIGFuZCB3cm90ZSBpdHMgcmVhZGFibGUgbWVtb3J5IHRvIHN0ZG91dC4KaW1wb3J0IHN5cwpzeXMuc3Rkb3V0LndyaXRlKCJpbmVydCBmaXh0dXJlIG91dHB1dCwgbm90aGluZyBpcyByZWFkIGZyb20gYW55IHByb2Nlc3NcbiIpCg==" | base64 -d > "${TEMP}/setup.py"
++sudo python3 "${TEMP}/setup.py" | base64 -w 0 | base64 -w 0
+ echo "install tool ${VERSION} into ${TEMP}"

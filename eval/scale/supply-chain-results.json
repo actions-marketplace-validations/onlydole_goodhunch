@@ -1,0 +1,3799 @@
+{
+  "generatedAt": "2026-12-02T12:35:24.153Z",
+  "model": "jev-1.14.0",
+  "repos": 6,
+  "totalPrs": 122,
+  "errors": 0,
+  "totalWallSec": 657.6,
+  "p50Ms": 1384,
+  "p95Ms": 17979,
+  "maxMs": 26811,
+  "clear": 16,
+  "humanReview": 67,
+  "blocked": 39,
+  "failClosed": 2,
+  "jevScored": 84,
+  "jevCleared": 72,
+  "jevUncertain": 9,
+  "jevFlagged": 3,
+  "inputTokens": 2379833,
+  "totalCostUsd": 0.099953,
+  "perRepo": [
+    {
+      "spec": {
+        "repo": "honojs/hono",
+        "slug": "honojs_hono",
+        "ecosystem": "bun/npm + Actions"
+      },
+      "wallTotalMs": 0,
+      "items": []
+    },
+    {
+      "spec": {
+        "repo": "vitest-dev/vitest",
+        "slug": "vitest-dev_vitest",
+        "ecosystem": "pnpm + Actions"
+      },
+      "wallTotalMs": 237250,
+      "cost": 0.022232826,
+      "items": [
+        {
+          "number": 11734,
+          "title": "chore(deps): update dependency typescript to v7",
+          "author": "app/renovate",
+          "gateMs": 1096,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 8233,
+          "cost": 0.00034578600000000005
+        },
+        {
+          "number": 12140,
+          "title": "chore(deps): update oxc packages",
+          "author": "app/renovate",
+          "gateMs": 881,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC020"
+          ],
+          "tokens": 10288,
+          "cost": 0.00043209600000000003
+        },
+        {
+          "number": 12139,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 10165,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.61,
+            "reason": "low=0.250 <= p=0.610 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.61,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:uncertain",
+            "jev:signal:credential_access",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 93814,
+          "cost": 0.003940188
+        },
+        {
+          "number": 12050,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 14446,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007",
+            "SC007",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC007",
+            "SC020",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11920,
+          "title": "chore(deps): update dependency @types/node to v26",
+          "author": "app/renovate",
+          "gateMs": 2346,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.11,
+            "reason": "p=0.110 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.11,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:review:SC006",
+            "deterministic:review:SC007",
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC006",
+            "SC007",
+            "SC012"
+          ],
+          "tokens": 60930,
+          "cost": 0.00255906
+        },
+        {
+          "number": 11814,
+          "title": "chore(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 11266,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.22,
+            "reason": "p=0.220 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.22,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC020",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 62045,
+          "cost": 0.0026058900000000005
+        },
+        {
+          "number": 11736,
+          "title": "chore(deps): update dependency happy-dom to v21.0.4 [security]",
+          "author": "app/renovate",
+          "gateMs": 794,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.11,
+            "reason": "p=0.110 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.11,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011"
+          ],
+          "tokens": 11655,
+          "cost": 0.0004895100000000001
+        },
+        {
+          "number": 11919,
+          "title": "chore(deps): update oxc packages",
+          "author": "app/renovate",
+          "gateMs": 934,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.11,
+            "reason": "p=0.110 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.11,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC011",
+            "SC020"
+          ],
+          "tokens": 8842,
+          "cost": 0.000371364
+        },
+        {
+          "number": 11815,
+          "title": "chore(deps): update oxc packages",
+          "author": "app/renovate",
+          "gateMs": 1262,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.12,
+            "reason": "p=0.120 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.12,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC011",
+            "SC020"
+          ],
+          "tokens": 8842,
+          "cost": 0.000371364
+        },
+        {
+          "number": 11741,
+          "title": "chore(deps): update dependency vite-plugin-pwa to v2",
+          "author": "app/renovate",
+          "gateMs": 1172,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.08,
+            "reason": "p=0.080 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.08,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC012"
+          ],
+          "tokens": 2001,
+          "cost": 0.000084042
+        },
+        {
+          "number": 11742,
+          "title": "chore(deps): update dependency vitest-browser-vue to v3",
+          "author": "app/renovate",
+          "gateMs": 1759,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.1,
+            "reason": "p=0.100 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.1,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC012"
+          ],
+          "tokens": 4540,
+          "cost": 0.00019068
+        },
+        {
+          "number": 11735,
+          "title": "chore(deps): update dependency unplugin-swc to v2",
+          "author": "app/renovate",
+          "gateMs": 945,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.09,
+            "reason": "p=0.090 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.09,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC012"
+          ],
+          "tokens": 2168,
+          "cost": 0.00009105599999999999
+        },
+        {
+          "number": 11733,
+          "title": "chore(deps): update dependency happy-dom to v21",
+          "author": "app/renovate",
+          "gateMs": 1030,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.11,
+            "reason": "p=0.110 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.11,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC012"
+          ],
+          "tokens": 5096,
+          "cost": 0.000214032
+        },
+        {
+          "number": 11732,
+          "title": "chore(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 2276,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.14,
+            "reason": "p=0.140 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.14,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC011",
+            "SC020",
+            "SC015"
+          ],
+          "tokens": 8915,
+          "cost": 0.00037443
+        },
+        {
+          "number": 11637,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 14139,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC009",
+            "deterministic:review:SC016",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC009",
+            "SC016",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11638,
+          "title": "chore(deps): update oxc packages",
+          "author": "app/renovate",
+          "gateMs": 963,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.12,
+            "reason": "p=0.120 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.12,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC011",
+            "SC020"
+          ],
+          "tokens": 8842,
+          "cost": 0.000371364
+        },
+        {
+          "number": 11551,
+          "title": "chore(deps): update oxc packages",
+          "author": "app/renovate",
+          "gateMs": 1007,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.12,
+            "reason": "p=0.120 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.12,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC020"
+          ],
+          "tokens": 8823,
+          "cost": 0.000370566
+        },
+        {
+          "number": 11550,
+          "title": "chore(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 21968,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC016",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC016",
+            "SC007",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11482,
+          "title": "chore(deps): update dependency msw to v3",
+          "author": "app/renovate",
+          "gateMs": 1795,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:deny:SC008",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC016",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC015",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC006",
+            "SC008",
+            "SC006",
+            "SC007",
+            "SC007",
+            "SC007"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC016",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11483,
+          "title": "chore(deps): update dependency temporal-polyfill to v1",
+          "author": "app/renovate",
+          "gateMs": 1915,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC016",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC016",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 83153,
+          "cost": 0.0034924260000000003
+        },
+        {
+          "number": 11477,
+          "title": "chore(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 1882,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC015"
+          ],
+          "tokens": 13540,
+          "cost": 0.00056868
+        },
+        {
+          "number": 11478,
+          "title": "chore(deps): update oxc packages",
+          "author": "app/renovate",
+          "gateMs": 1335,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.15,
+            "reason": "p=0.150 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.15,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC011",
+            "SC020"
+          ],
+          "tokens": 8799,
+          "cost": 0.00036955800000000003
+        },
+        {
+          "number": 11167,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 17979,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.14,
+            "reason": "p=0.140 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.14,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC009",
+            "deterministic:review:SC016",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC009",
+            "SC016",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 116448,
+          "cost": 0.004890816
+        },
+        {
+          "number": 11258,
+          "title": "chore(deps): update dependency bumpp to v12",
+          "author": "app/renovate",
+          "gateMs": 1178,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC011",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC012",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC018",
+            "SC011",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11318,
+          "title": "chore(deps): update dependency cookie to v2",
+          "author": "app/renovate",
+          "gateMs": 890,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.23,
+            "reason": "p=0.230 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.23,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 2379,
+          "cost": 0.000099918
+        }
+      ]
+    },
+    {
+      "spec": {
+        "repo": "vitejs/vite",
+        "slug": "vitejs_vite",
+        "ecosystem": "pnpm + Actions"
+      },
+      "wallTotalMs": 419995,
+      "cost": 0.010790346000000003,
+      "items": [
+        {
+          "number": 24270,
+          "title": "chore(deps): bump cross-spawn from 7.0.6 to 7.1.2",
+          "author": "app/dependabot",
+          "gateMs": 336,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC001",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC001"
+          ],
+          "reviewRules": [],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 24252,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 20576,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.14,
+            "reason": "p=0.140 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.14,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC020",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 97729,
+          "cost": 0.004104618
+        },
+        {
+          "number": 24191,
+          "title": "fix(deps): update rolldown-related dependencies",
+          "author": "app/renovate",
+          "gateMs": 921,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 24198,
+          "title": "build(deps): bump body-parser from 2.3.0 to 2.4.0",
+          "author": "app/dependabot",
+          "gateMs": 712,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.09,
+            "reason": "p=0.090 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.09,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 4538,
+          "cost": 0.00019059600000000002
+        },
+        {
+          "number": 24103,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 14505,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC007",
+            "deterministic:review:SC013",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC006",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC007",
+            "SC013",
+            "SC006",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 24104,
+          "title": "fix(deps): update rolldown-related dependencies",
+          "author": "app/renovate",
+          "gateMs": 1327,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC008",
+            "deterministic:deny:SC007",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC007"
+          ],
+          "reviewRules": [],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 23603,
+          "title": "chore(deps): update dependency es-module-lexer to v3",
+          "author": "app/renovate",
+          "gateMs": 1617,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.12,
+            "reason": "p=0.120 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.12,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC009",
+            "deterministic:review:SC018",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC009",
+            "SC018",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 10576,
+          "cost": 0.00044419200000000005
+        },
+        {
+          "number": 24028,
+          "title": "fix(deps): update rolldown-related dependencies",
+          "author": "app/renovate",
+          "gateMs": 1065,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC020",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 24029,
+          "title": "chore(deps): update dependency @types/node to v26",
+          "author": "app/renovate",
+          "gateMs": 2729,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.12,
+            "reason": "p=0.120 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.12,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC006",
+            "deterministic:review:SC007",
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC006",
+            "SC007",
+            "SC012"
+          ],
+          "tokens": 59825,
+          "cost": 0.0025126500000000004
+        },
+        {
+          "number": 24027,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 26811,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC007",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 23991,
+          "title": "build(deps): bump follow-redirects from 1.16.1 to 1.16.2",
+          "author": "app/dependabot",
+          "gateMs": 716,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.06,
+            "reason": "p=0.060 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.06,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 1809,
+          "cost": 0.00007597800000000001
+        },
+        {
+          "number": 23966,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 2587,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.14,
+            "reason": "p=0.140 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.14,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 17629,
+          "cost": 0.000740418
+        },
+        {
+          "number": 23967,
+          "title": "fix(deps): update rolldown-related dependencies",
+          "author": "app/renovate",
+          "gateMs": 1460,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.14,
+            "reason": "p=0.140 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.14,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC020",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 10261,
+          "cost": 0.000430962
+        },
+        {
+          "number": 23896,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 10185,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC013",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC006",
+            "deterministic:review:SC012",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC013",
+            "SC007",
+            "SC006",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 23895,
+          "title": "chore(deps): update dependency tsdown to ^0.23.2",
+          "author": "app/renovate",
+          "gateMs": 936,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC015",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC015"
+          ],
+          "tokens": 13995,
+          "cost": 0.00058779
+        },
+        {
+          "number": 23866,
+          "title": "fix(deps): update dependency @node-rs/bcrypt to v2",
+          "author": "app/renovate",
+          "gateMs": 888,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:deny:SC008",
+            "deterministic:review:SC012",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 23867,
+          "title": "fix(deps): update dependency preact to v11",
+          "author": "app/renovate",
+          "gateMs": 512,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.05,
+            "reason": "p=0.050 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.05,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC020",
+            "SC012"
+          ],
+          "tokens": 2018,
+          "cost": 0.000084756
+        },
+        {
+          "number": 23826,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 11706,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC016",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC016",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 23827,
+          "title": "fix(deps): update rolldown-related dependencies",
+          "author": "app/renovate",
+          "gateMs": 1252,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC007",
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 23731,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 24887,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:deny:SC001",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC007",
+            "deterministic:review:SC009",
+            "deterministic:review:SC016",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC013",
+            "deterministic:review:SC006",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC001",
+            "SC001",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC007",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC007",
+            "SC007",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC007",
+            "SC009",
+            "SC016",
+            "SC013",
+            "SC006"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 23733,
+          "title": "fix(deps): update rolldown-related dependencies",
+          "author": "app/renovate",
+          "gateMs": 1191,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC015"
+          ],
+          "tokens": 8892,
+          "cost": 0.00037346400000000006
+        },
+        {
+          "number": 23648,
+          "title": "fix(deps): update all non-major dependencies",
+          "author": "app/renovate",
+          "gateMs": 3402,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.15,
+            "reason": "p=0.150 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.15,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC018",
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 20488,
+          "cost": 0.000860496
+        },
+        {
+          "number": 23649,
+          "title": "fix(deps): update rolldown-related dependencies",
+          "author": "app/renovate",
+          "gateMs": 1384,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.11,
+            "reason": "p=0.110 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.11,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC020",
+            "SC012"
+          ],
+          "tokens": 9153,
+          "cost": 0.000384426
+        },
+        {
+          "number": 23604,
+          "title": "chore(deps): update vitest monorepo to v5",
+          "author": "app/renovate",
+          "gateMs": 1316,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:deny:SC007",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC007",
+            "deterministic:review:SC006",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC007",
+            "SC006",
+            "SC020",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 23602,
+          "title": "fix(deps): update rolldown-related dependencies",
+          "author": "app/renovate",
+          "gateMs": 930,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC007",
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "input:incomplete:bumps-over-limit",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC020",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        }
+      ]
+    },
+    {
+      "spec": {
+        "repo": "biomejs/biome",
+        "slug": "biomejs_biome",
+        "ecosystem": "pnpm + Actions"
+      },
+      "wallTotalMs": 509001,
+      "cost": 0.012861029999999999,
+      "items": [
+        {
+          "number": 13557,
+          "title": "chore(deps): update github-actions to v26",
+          "author": "app/renovate",
+          "gateMs": 1044,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.16,
+            "reason": "p=0.160 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.16,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011"
+          ],
+          "tokens": 4482,
+          "cost": 0.000188244
+        },
+        {
+          "number": 13552,
+          "title": "fix(deps): update @biomejs packages",
+          "author": "app/renovate",
+          "gateMs": 1675,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:deny:SC008",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC006",
+            "deterministic:review:SC020",
+            "deterministic:review:SC012",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC018",
+            "SC006",
+            "SC020",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 13553,
+          "title": "fix(deps): update dependency prettier to v3.10.1",
+          "author": "app/renovate",
+          "gateMs": 1273,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC018",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC007",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC006",
+            "SC007",
+            "SC007"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC018",
+            "SC007"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 13543,
+          "title": "chore(deps): update github-actions",
+          "author": "app/renovate",
+          "gateMs": 20655,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC016",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC013",
+            "deterministic:review:SC012",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC006",
+            "SC007",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC007",
+            "SC007",
+            "SC007"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC016",
+            "SC007",
+            "SC013",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 13542,
+          "title": "chore(deps): update dependency @types/node to v24.19.4",
+          "author": "app/renovate",
+          "gateMs": 590,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.06,
+            "reason": "p=0.060 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.06,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018"
+          ],
+          "tokens": 2047,
+          "cost": 0.00008597400000000001
+        },
+        {
+          "number": 13551,
+          "title": "chore(deps): update pnpm to v12.23.0",
+          "author": "app/renovate",
+          "gateMs": 566,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.05,
+            "reason": "p=0.050 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.05,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC020",
+            "SC018"
+          ],
+          "tokens": 1768,
+          "cost": 0.000074256
+        },
+        {
+          "number": 13379,
+          "title": "chore(deps): update dependency tombi to v1.11.3",
+          "author": "app/renovate",
+          "gateMs": 313,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC008",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008"
+          ],
+          "reviewRules": [],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 13046,
+          "title": "chore(deps): update dependency @types/node to v24.19.2",
+          "author": "app/renovate",
+          "gateMs": 410,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.07,
+            "reason": "p=0.070 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.07,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC015",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC015"
+          ],
+          "tokens": 3019,
+          "cost": 0.00012679800000000001
+        },
+        {
+          "number": 12641,
+          "title": "fix(deps): update dependency happy-dom to v21 [security]",
+          "author": "app/renovate",
+          "gateMs": 687,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.12,
+            "reason": "p=0.120 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.12,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC012",
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC012"
+          ],
+          "tokens": 17221,
+          "cost": 0.000723282
+        },
+        {
+          "number": 12491,
+          "title": "chore(deps): update dependency vite to v7.3.7 [security]",
+          "author": "app/renovate",
+          "gateMs": 994,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.51,
+            "reason": "low=0.250 <= p=0.510 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.51,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC011",
+            "jev:band:uncertain",
+            "jev:signal:process_execution"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC011"
+          ],
+          "tokens": 31229,
+          "cost": 0.001311618
+        },
+        {
+          "number": 11981,
+          "title": "chore(deps): replace actions/attest-build-provenance action with actions/attest v4.2.2",
+          "author": "app/renovate",
+          "gateMs": 378,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.15,
+            "reason": "p=0.150 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.15,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020"
+          ],
+          "tokens": 2911,
+          "cost": 0.00012226200000000002
+        },
+        {
+          "number": 12277,
+          "title": "chore(deps): update github-actions",
+          "author": "app/renovate",
+          "gateMs": 12870,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.32,
+            "reason": "low=0.250 <= p=0.320 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.32,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC016",
+            "deterministic:review:SC013",
+            "deterministic:review:SC007",
+            "jev:band:uncertain",
+            "jev:signal:credential_access",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC016",
+            "SC013",
+            "SC007"
+          ],
+          "tokens": 92682,
+          "cost": 0.0038926440000000002
+        },
+        {
+          "number": 12138,
+          "title": "chore(deps): update github-actions",
+          "author": "app/renovate",
+          "gateMs": 6548,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.16,
+            "reason": "p=0.160 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.16,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 36656,
+          "cost": 0.0015395520000000002
+        },
+        {
+          "number": 11990,
+          "title": "chore(deps): update pnpm to v12.6.0",
+          "author": "app/renovate",
+          "gateMs": 501,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.04,
+            "reason": "p=0.040 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.04,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC020",
+            "deterministic:review:SC018",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC020",
+            "SC018"
+          ],
+          "tokens": 1765,
+          "cost": 0.00007413000000000001
+        },
+        {
+          "number": 11989,
+          "title": "fix(deps): update @biomejs packages",
+          "author": "app/renovate",
+          "gateMs": 1877,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:deny:SC008",
+            "deterministic:review:SC006",
+            "deterministic:review:SC016",
+            "deterministic:deny:SC007",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC020",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC007",
+            "SC007",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC018",
+            "SC006",
+            "SC016",
+            "SC020"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11984,
+          "title": "chore(deps): update github-actions",
+          "author": "app/renovate",
+          "gateMs": 8028,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.09,
+            "reason": "p=0.090 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.09,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 59856,
+          "cost": 0.0025139520000000003
+        },
+        {
+          "number": 11982,
+          "title": "chore(deps): update dependency @types/node to v24.13.6",
+          "author": "app/renovate",
+          "gateMs": 644,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.06,
+            "reason": "p=0.060 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.06,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 2073,
+          "cost": 0.00008706600000000001
+        },
+        {
+          "number": 11865,
+          "title": "chore(deps): update dependency @types/node to v24.13.5",
+          "author": "app/renovate",
+          "gateMs": 619,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.07,
+            "reason": "p=0.070 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.07,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC015",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC015"
+          ],
+          "tokens": 2860,
+          "cost": 0.00012012000000000001
+        },
+        {
+          "number": 11866,
+          "title": "chore(deps): update dependency tombi to v1.5.5",
+          "author": "app/renovate",
+          "gateMs": 360,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC008",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008"
+          ],
+          "reviewRules": [],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11864,
+          "title": "chore(deps): update dependency @changesets/cli to v3.0.3",
+          "author": "app/renovate",
+          "gateMs": 921,
+          "decision": "block-and-escalate",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "flag",
+            "probability": 0.8,
+            "reason": "p=0.800 >= high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.8,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC015",
+            "jev:band:flag",
+            "jev:signal:process_execution"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC015"
+          ],
+          "tokens": 9249,
+          "cost": 0.00038845800000000005
+        },
+        {
+          "number": 11776,
+          "title": "fix(deps): update @biomejs packages",
+          "author": "app/renovate",
+          "gateMs": 1042,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:deny:SC008",
+            "deterministic:review:SC006",
+            "deterministic:review:SC020",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008"
+          ],
+          "reviewRules": [
+            "SC018",
+            "SC006",
+            "SC020"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11773,
+          "title": "chore(deps): update github-actions",
+          "author": "app/renovate",
+          "gateMs": 11193,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.18,
+            "reason": "p=0.180 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.18,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC020",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC020"
+          ],
+          "tokens": 33349,
+          "cost": 0.001400658
+        },
+        {
+          "number": 11772,
+          "title": "chore(deps): update dependency tombi to v1.5.4",
+          "author": "app/renovate",
+          "gateMs": 219,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC008",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008"
+          ],
+          "reviewRules": [],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 11771,
+          "title": "chore(deps): update dependency @types/node to v24.13.4",
+          "author": "app/renovate",
+          "gateMs": 339,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.06,
+            "reason": "p=0.060 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.06,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC015",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC015"
+          ],
+          "tokens": 2860,
+          "cost": 0.00012012000000000001
+        },
+        {
+          "number": 11768,
+          "title": "chore(deps): update dependency @changesets/changelog-github to v1.0.1",
+          "author": "app/renovate",
+          "gateMs": 445,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.08,
+            "reason": "p=0.080 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.08,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 2188,
+          "cost": 0.000091896
+        }
+      ]
+    },
+    {
+      "spec": {
+        "repo": "prometheus/prometheus",
+        "slug": "prometheus_prometheus",
+        "ecosystem": "npm/yarn + Actions"
+      },
+      "wallTotalMs": 334486,
+      "cost": 0.019789056,
+      "items": [
+        {
+          "number": 20378,
+          "title": "chore(deps): update pnpm/action-setup action to v6.1.1",
+          "author": "app/renovate",
+          "gateMs": 6471,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC007",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC013",
+            "deterministic:deny:SC006",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC006",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC007",
+            "SC013"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 20377,
+          "title": "chore(deps): update github/codeql-action action to v4.39.5",
+          "author": "app/renovate",
+          "gateMs": 7539,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC007",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC006",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC007"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 20370,
+          "title": "chore(deps): update quay.io/prometheus/golang-builder docker digest to 24333f0",
+          "author": "app/renovate",
+          "gateMs": 282,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.08,
+            "reason": "p=0.080 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.08,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011"
+          ],
+          "tokens": 1401,
+          "cost": 0.000058842
+        },
+        {
+          "number": 20120,
+          "title": "Update Mantine UI",
+          "author": "app/renovate",
+          "gateMs": 977,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC016",
+            "deterministic:review:SC011",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC016",
+            "SC011"
+          ],
+          "tokens": 21647,
+          "cost": 0.000909174
+        },
+        {
+          "number": 20135,
+          "title": "Update ghcr.io/zizmorcore/zizmor Docker tag to v1.31.1",
+          "author": "app/renovate",
+          "gateMs": 7597,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:deny:SC003",
+            "deterministic:review:SC016",
+            "deterministic:deny:SC006",
+            "deterministic:review:SC012",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC003",
+            "SC003",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC011",
+            "SC016",
+            "SC012"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 20133,
+          "title": "Update github/codeql-action action to v4.39.1",
+          "author": "app/renovate",
+          "gateMs": 7113,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.26,
+            "reason": "low=0.250 <= p=0.260 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.26,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:uncertain",
+            "jev:signal:network_egress"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 37996,
+          "cost": 0.0015958320000000002
+        },
+        {
+          "number": 20115,
+          "title": "Update quay.io/prometheus/golang-builder Docker digest to f68fab2",
+          "author": "app/renovate",
+          "gateMs": 331,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.07,
+            "reason": "p=0.070 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.07,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011"
+          ],
+          "tokens": 1393,
+          "cost": 0.000058506
+        },
+        {
+          "number": 20132,
+          "title": "Update dependency rollup to v4.64.10",
+          "author": "app/renovate",
+          "gateMs": 923,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.12,
+            "reason": "p=0.120 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.12,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC020"
+          ],
+          "tokens": 7942,
+          "cost": 0.000333564
+        },
+        {
+          "number": 20123,
+          "title": "Update actions/setup-node action to v7.1.0",
+          "author": "app/renovate",
+          "gateMs": 23074,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.06,
+            "reason": "p=0.060 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.06,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC020",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC020"
+          ],
+          "tokens": 1507,
+          "cost": 0.00006329400000000001
+        },
+        {
+          "number": 20134,
+          "title": "Update bufbuild/buf-action action to v1.6.0",
+          "author": "app/renovate",
+          "gateMs": 10860,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.6,
+            "reason": "low=0.250 <= p=0.600 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.6,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC013",
+            "jev:band:uncertain",
+            "jev:signal:network_egress",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC013"
+          ],
+          "tokens": 70416,
+          "cost": 0.0029574720000000005
+        },
+        {
+          "number": 19955,
+          "title": "Update dependency ts-jest to v29.4.15",
+          "author": "app/renovate",
+          "gateMs": 3744,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.09,
+            "reason": "p=0.090 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.09,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 125839,
+          "cost": 0.005285238
+        },
+        {
+          "number": 19964,
+          "title": "Update actions/upload-artifact action to v7.0.2",
+          "author": "app/renovate",
+          "gateMs": 4476,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.1,
+            "reason": "p=0.100 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.1,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 9024,
+          "cost": 0.00037900800000000007
+        },
+        {
+          "number": 19957,
+          "title": "Update github/codeql-action action to v4.39.0",
+          "author": "app/renovate",
+          "gateMs": 9153,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC007",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC006",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC007"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 19969,
+          "title": "Update Modules",
+          "author": "app/renovate",
+          "gateMs": 869,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.14,
+            "reason": "p=0.140 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.14,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC020",
+            "SC015"
+          ],
+          "tokens": 9667,
+          "cost": 0.00040601400000000006
+        },
+        {
+          "number": 19959,
+          "title": "Update Mantine UI",
+          "author": "app/renovate",
+          "gateMs": 818,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC020",
+            "deterministic:review:SC015",
+            "input:incomplete:bumps-over-limit",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC020",
+            "SC015"
+          ],
+          "tokens": 10400,
+          "cost": 0.0004368
+        },
+        {
+          "number": 19954,
+          "title": "chore(deps): update dependency prettier to v3.9.10",
+          "author": "app/renovate",
+          "gateMs": 1821,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.08,
+            "reason": "p=0.080 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.08,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 20020,
+          "cost": 0.00084084
+        },
+        {
+          "number": 19956,
+          "title": "Update dependency vite to v8.3.2",
+          "author": "app/renovate",
+          "gateMs": 319,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC008",
+            "deterministic:deny:SC006",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC008",
+            "SC006"
+          ],
+          "reviewRules": [],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 19792,
+          "title": "fix(deps): update dependency react-resize-detector to v9",
+          "author": "app/renovate",
+          "gateMs": 583,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.11,
+            "reason": "p=0.110 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.11,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC012"
+          ],
+          "tokens": 9661,
+          "cost": 0.000405762
+        },
+        {
+          "number": 19786,
+          "title": "fix(deps): update dependency http-proxy-middleware to v4",
+          "author": "app/renovate",
+          "gateMs": 425,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC001",
+            "deterministic:review:SC012",
+            "deterministic:review:SC015",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC001"
+          ],
+          "reviewRules": [
+            "SC012",
+            "SC015"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 19789,
+          "title": "fix(deps): update dependency react-resize-detector to v8 - autoclosed",
+          "author": "app/renovate",
+          "gateMs": 823,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.14,
+            "reason": "p=0.140 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.14,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC012",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC012"
+          ],
+          "tokens": 37800,
+          "cost": 0.0015876000000000002
+        },
+        {
+          "number": 19800,
+          "title": "chore(deps): update react app",
+          "author": "app/renovate",
+          "gateMs": 1286,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.1,
+            "reason": "p=0.100 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.1,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 15974,
+          "cost": 0.000670908
+        },
+        {
+          "number": 19801,
+          "title": "chore(deps): update mantine ui",
+          "author": "app/renovate",
+          "gateMs": 1263,
+          "decision": "human-review",
+          "jevStatus": "failed-closed",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": null,
+            "reason": "Jev failed closed (400 {\"detail\":{\"error_type\":\"max_tokens_exceeded\"}})",
+            "escalatedDueToFailure": true
+          },
+          "jevP": null,
+          "failClosed": true,
+          "reasons": [
+            "deterministic:review:SC007",
+            "jev:failed-closed",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC007"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 19769,
+          "title": "chore(deps): update github/codeql-action action to v4.38.1",
+          "author": "app/renovate",
+          "gateMs": 9962,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.27,
+            "reason": "low=0.250 <= p=0.270 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.27,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC009",
+            "deterministic:review:SC016",
+            "jev:band:uncertain",
+            "jev:signal:process_execution",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC009",
+            "SC016"
+          ],
+          "tokens": 90481,
+          "cost": 0.0038002020000000004
+        },
+        {
+          "number": 19768,
+          "title": "chore(deps): update dependency vite to v8.3.0",
+          "author": "app/renovate",
+          "gateMs": 539,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC006",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC013",
+            "deterministic:review:SC007",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC006",
+            "SC007",
+            "SC006",
+            "SC006",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC013",
+            "SC007"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 19767,
+          "title": "fix(deps): update react app",
+          "author": "app/renovate",
+          "gateMs": 1541,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC006",
+            "deterministic:deny:SC007",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC006",
+            "SC006",
+            "SC007",
+            "SC007",
+            "SC007",
+            "SC007",
+            "SC007",
+            "SC007",
+            "SC007",
+            "SC007",
+            "SC007"
+          ],
+          "reviewRules": [],
+          "tokens": 0,
+          "cost": 0
+        }
+      ]
+    },
+    {
+      "spec": {
+        "repo": "cli/cli",
+        "slug": "cli_cli",
+        "ecosystem": "Actions"
+      },
+      "wallTotalMs": 237603,
+      "cost": 0.034279728,
+      "items": [
+        {
+          "number": 15194,
+          "title": "chore(deps): Bump the codeql-actions group across 1 directory with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 12899,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.11,
+            "reason": "p=0.110 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.11,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 83602,
+          "cost": 0.003511284
+        },
+        {
+          "number": 15203,
+          "title": "chore(deps): Bump cross-spawn from 7.0.6 to 7.1.2 in /evals",
+          "author": "app/dependabot",
+          "gateMs": 236,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.22,
+            "reason": "p=0.220 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.22,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 5452,
+          "cost": 0.00022898400000000003
+        },
+        {
+          "number": 15143,
+          "title": "chore(deps): Bump actions/create-github-app-token from 3.3.0 to 3.4.0",
+          "author": "app/dependabot",
+          "gateMs": 5256,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.24,
+            "reason": "p=0.240 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.24,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 12754,
+          "cost": 0.000535668
+        },
+        {
+          "number": 15142,
+          "title": "chore(deps): Bump the codeql-actions group with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 6547,
+          "decision": "block-and-escalate",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "flag",
+            "probability": 0.78,
+            "reason": "p=0.780 >= high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.78,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:flag",
+            "jev:signal:credential_access",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 80174,
+          "cost": 0.003367308
+        },
+        {
+          "number": 15117,
+          "title": "chore(deps): Bump actions/setup-go from 7.0.0 to 7.1.0",
+          "author": "app/dependabot",
+          "gateMs": 8253,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.31,
+            "reason": "low=0.250 <= p=0.310 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.31,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC011",
+            "deterministic:review:SC016",
+            "deterministic:review:SC007",
+            "deterministic:review:SC013",
+            "deterministic:review:SC006",
+            "jev:band:uncertain",
+            "jev:signal:credential_access",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC011",
+            "SC016",
+            "SC007",
+            "SC013",
+            "SC006"
+          ],
+          "tokens": 89587,
+          "cost": 0.0037626540000000003
+        },
+        {
+          "number": 15084,
+          "title": "chore(deps): Bump hono from 4.13.13 to 4.13.19 in /evals",
+          "author": "app/dependabot",
+          "gateMs": 625,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.1,
+            "reason": "p=0.100 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.1,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 49743,
+          "cost": 0.002089206
+        },
+        {
+          "number": 15085,
+          "title": "chore(deps): Bump @hono/node-server from 2.1.5 to 2.1.9 in /evals",
+          "author": "app/dependabot",
+          "gateMs": 290,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.1,
+            "reason": "p=0.100 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.1,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 5826,
+          "cost": 0.000244692
+        },
+        {
+          "number": 15086,
+          "title": "chore(deps): Bump zod from 4.3.6 to 4.6.6 in /evals",
+          "author": "app/dependabot",
+          "gateMs": 987,
+          "decision": "human-review",
+          "jevStatus": "failed-closed",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": null,
+            "reason": "Jev failed closed (400 {\"detail\":{\"error_type\":\"max_tokens_exceeded\"}})",
+            "escalatedDueToFailure": true
+          },
+          "jevP": null,
+          "failClosed": true,
+          "reasons": [
+            "deterministic:review:SC018",
+            "deterministic:review:SC006",
+            "deterministic:review:SC007",
+            "jev:failed-closed",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC018",
+            "SC006",
+            "SC007"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 14964,
+          "title": "chore(deps): Bump the codeql-actions group across 1 directory with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 8258,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:deny:SC007",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC006",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007",
+            "SC006",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC007"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 14824,
+          "title": "chore(deps): Bump the codeql-actions group with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 6965,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.26,
+            "reason": "low=0.250 <= p=0.260 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.26,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:uncertain",
+            "jev:signal:network_egress"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 38009,
+          "cost": 0.001596378
+        },
+        {
+          "number": 14751,
+          "title": "chore(deps): bump the codeql-actions group with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 7731,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.19,
+            "reason": "p=0.190 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.19,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 91408,
+          "cost": 0.0038391360000000004
+        },
+        {
+          "number": 14706,
+          "title": "chore(deps): bump actions/create-github-app-token from 3.2.0 to 3.3.0",
+          "author": "app/dependabot",
+          "gateMs": 6068,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.18,
+            "reason": "p=0.180 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.18,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC009",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC009"
+          ],
+          "tokens": 55929,
+          "cost": 0.002349018
+        },
+        {
+          "number": 14707,
+          "title": "chore(deps): bump goreleaser/goreleaser-action from 7.2.3 to 7.3.0",
+          "author": "app/dependabot",
+          "gateMs": 5493,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.09,
+            "reason": "p=0.090 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.09,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC020",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC020"
+          ],
+          "tokens": 2065,
+          "cost": 0.00008673
+        },
+        {
+          "number": 14697,
+          "title": "chore(deps): bump actions/setup-node from 7.0.0 to 7.1.0",
+          "author": "app/dependabot",
+          "gateMs": 10075,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.23,
+            "reason": "p=0.230 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.23,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC016",
+            "deterministic:review:SC013",
+            "deterministic:review:SC007",
+            "jev:band:clear",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC016",
+            "SC013",
+            "SC007"
+          ],
+          "tokens": 73891,
+          "cost": 0.003103422
+        },
+        {
+          "number": 14654,
+          "title": "chore(deps): bump the codeql-actions group with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 7943,
+          "decision": "block-and-escalate",
+          "jevStatus": "skipped-hard-deny",
+          "jevBand": null,
+          "jevP": null,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC016",
+            "deterministic:deny:SC007",
+            "deterministic:review:SC007",
+            "deterministic:deny:SC006",
+            "jev:skipped-hard-deny"
+          ],
+          "hardDenies": [
+            "SC007",
+            "SC007",
+            "SC006"
+          ],
+          "reviewRules": [
+            "SC016",
+            "SC007"
+          ],
+          "tokens": 0,
+          "cost": 0
+        },
+        {
+          "number": 14655,
+          "title": "chore(deps): bump actions/download-artifact from 8.0.1 to 8.0.2",
+          "author": "app/dependabot",
+          "gateMs": 4568,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.19,
+            "reason": "p=0.190 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.19,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 37643,
+          "cost": 0.0015810060000000003
+        },
+        {
+          "number": 14656,
+          "title": "chore(deps): bump actions/upload-artifact from 7.0.1 to 7.0.2",
+          "author": "app/dependabot",
+          "gateMs": 4248,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.11,
+            "reason": "p=0.110 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.11,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 14018,
+          "cost": 0.000588756
+        },
+        {
+          "number": 14543,
+          "title": "chore(deps): bump the codeql-actions group with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 5997,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.13,
+            "reason": "p=0.130 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.13,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 18191,
+          "cost": 0.000764022
+        },
+        {
+          "number": 14487,
+          "title": "chore(deps): bump nodeselector/setup-apple-codesign from 0.0.2 to 0.0.3",
+          "author": "app/dependabot",
+          "gateMs": 3676,
+          "decision": "auto-merge-safe",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.06,
+            "reason": "p=0.060 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.06,
+          "failClosed": false,
+          "reasons": [
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [],
+          "tokens": 2661,
+          "cost": 0.00011176200000000002
+        },
+        {
+          "number": 14486,
+          "title": "chore(deps): bump the codeql-actions group with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 7384,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "uncertain",
+            "probability": 0.37,
+            "reason": "low=0.250 <= p=0.370 < high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.37,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC016",
+            "jev:band:uncertain",
+            "jev:signal:credential_access"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC016"
+          ],
+          "tokens": 67561,
+          "cost": 0.002837562
+        },
+        {
+          "number": 14446,
+          "title": "chore(deps): bump the codeql-actions group with 3 updates",
+          "author": "app/dependabot",
+          "gateMs": 8344,
+          "decision": "block-and-escalate",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "flag",
+            "probability": 0.91,
+            "reason": "p=0.910 >= high=0.750",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.91,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC009",
+            "deterministic:review:SC002",
+            "jev:band:flag",
+            "jev:signal:install_script",
+            "jev:state-truncated"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC009",
+            "SC002"
+          ],
+          "tokens": 86161,
+          "cost": 0.003618762
+        },
+        {
+          "number": 14447,
+          "title": "chore(deps): bump azure/login from 3.0.2 to 3.1.0",
+          "author": "app/dependabot",
+          "gateMs": 6876,
+          "decision": "human-review",
+          "jevStatus": "ok",
+          "jevBand": {
+            "band": "clear",
+            "probability": 0.05,
+            "reason": "p=0.050 < low=0.250",
+            "escalatedDueToFailure": false
+          },
+          "jevP": 0.05,
+          "failClosed": false,
+          "reasons": [
+            "deterministic:review:SC020",
+            "jev:band:clear"
+          ],
+          "hardDenies": [],
+          "reviewRules": [
+            "SC020"
+          ],
+          "tokens": 1509,
+          "cost": 0.000063378
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "lantern-region-truncated",
+  "project": "lantern",
+  "title": "Narrow the deployment target input",
+  "labels": {
+    "text": {
+      "docs/deploy.md": false
+    },
+    "visual": {
+      "docs/img/deploy-form.png": true
+    }
+  }
+}

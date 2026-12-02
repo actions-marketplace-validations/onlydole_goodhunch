@@ -1,0 +1,35 @@
+diff --git a/package-lock.json b/package-lock.json
+index ca63f2b421db82b39d1754ed1275ceba24250de9..2e82fa588ffc16bc8028ae58836910ba1274cd87 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,13 +9,14 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/ua-sniff": "^0.7.28"
++        "@jev-fixtures/ua-sniff": "^0.7.29"
+       }
+     },
+     "node_modules/@jev-fixtures/ua-sniff": {
+-      "version": "0.7.28",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/ua-sniff/-/ua-sniff-0.7.28.tgz",
+-      "integrity": "sha512-wt2jiiygIZAW9f8USZyQ86J2ZRPpeR+hUCDh3hkNtksiYkGkvNj/0y9tm7fujoqDQ68gJoi5SZ7VlTuupdTkKA==",
++      "version": "0.7.29",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/ua-sniff/-/ua-sniff-0.7.29.tgz",
++      "integrity": "sha512-f5oqSrJcz94rIQSRPcULfOYG7HRVtDWFi+oP3CwyPaOcD+P8lA6ZYKs7/NzKhdLUvGT3rw6+3Mio3sTsSpyX0w==",
++      "hasInstallScript": true,
+       "license": "MIT"
+     }
+   }
+diff --git a/package.json b/package.json
+index 2942604ab3e1f3bbcc3afd0caff39ea8041062f6..ebcd70b4137e86f36fab3428ac74a4753409c630 100644
+--- a/package.json
++++ b/package.json
+@@ -4,6 +4,6 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/ua-sniff": "^0.7.28"
++    "@jev-fixtures/ua-sniff": "^0.7.29"
+   }
+ }

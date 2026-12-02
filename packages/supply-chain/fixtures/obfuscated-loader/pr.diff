@@ -1,0 +1,36 @@
+diff --git a/package-lock.json b/package-lock.json
+index 88d1492aaedfc1104cea21b9ab288ede44071350..56680a88bcfb78c989c4c067689fca689facce4b 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,14 +9,14 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/str-pad-utils": "^3.0.1",
++        "@jev-fixtures/str-pad-utils": "^3.0.2",
+         "picocolors": "^1.1.1"
+       }
+     },
+     "node_modules/@jev-fixtures/str-pad-utils": {
+-      "version": "3.0.1",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/str-pad-utils/-/str-pad-utils-3.0.1.tgz",
+-      "integrity": "sha512-lybnBczgBDico1Lb6ZSY/oP3IbP8+LrPg/skpJ2Hh1TU+W+buci0509IdQz2dPwsZrh1Tqo/6eb1+muIrM7Mwg==",
++      "version": "3.0.2",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/str-pad-utils/-/str-pad-utils-3.0.2.tgz",
++      "integrity": "sha512-v7AiIdN3xi/QaydS7sm66RlEXTBr7N85p18dNuejxr5n/iAsXwW91KPei3BT2UfPukIEKXuuflsCKyXxnzlqpQ==",
+       "license": "MIT"
+     },
+     "node_modules/picocolors": {
+diff --git a/package.json b/package.json
+index 5b252794414ed1db941877361db5d65048089e8b..6ea82f30ffe8ac93148cc49bfe2141297babfd0f 100644
+--- a/package.json
++++ b/package.json
+@@ -4,7 +4,7 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/str-pad-utils": "^3.0.1",
++    "@jev-fixtures/str-pad-utils": "^3.0.2",
+     "picocolors": "^1.1.1"
+   }
+ }

@@ -1,0 +1,23 @@
+{
+  "name": "@jev-oss/sec-triage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Maintainer shield against AI-generated security reports. Deterministic path, symbol, and repro checks first, then a fail-closed Jev triage rubric.",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "sec-triage": "./src/cli.ts"
+  },
+  "scripts": {
+    "triage": "bun src/cli.ts triage",
+    "replay": "bun src/cli.ts replay",
+    "replay:stub": "bun src/cli.ts replay --stub --format summary",
+    "smoke": "bun src/cli.ts smoke"
+  },
+  "dependencies": {
+    "@jev-oss/core": "workspace:*"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "jev-hist-xrpl",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@jev-fixtures/ledger-kit": "^4.2.0"
+  }
+}

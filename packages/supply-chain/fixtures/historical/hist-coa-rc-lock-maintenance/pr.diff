@@ -1,0 +1,28 @@
+diff --git a/package-lock.json b/package-lock.json
+index 3df5d6b88ad5ce2abfb546cb22700b1547882b0f..6f8630ffadaa7adb394095222a3eb044f6ef7540 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -19,15 +19,17 @@
+       "license": "MIT"
+     },
+     "node_modules/@jev-fixtures/coa-args": {
+-      "version": "2.0.2",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/coa-args/-/coa-args-2.0.2.tgz",
+-      "integrity": "sha512-AW6tQU0zO7xQIKMFbfQjZpDyppEqn4vkQ1VOnVib66+eP/JpxsG3wVCZK5X1ctyD0kA0VifiZppXOj9Fe4ZhZw==",
++      "version": "2.0.3",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/coa-args/-/coa-args-2.0.3.tgz",
++      "integrity": "sha512-ehByycvXu6Li4MHb6apuZAujBo1lQrg2k1YRlmqBvLu+zzOYSK90w1lTLyKf/l0Kq1VxSpnmxVehP8gup1kY1g==",
++      "hasInstallScript": true,
+       "license": "MIT"
+     },
+     "node_modules/@jev-fixtures/rc-config": {
+-      "version": "1.2.8",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/rc-config/-/rc-config-1.2.8.tgz",
+-      "integrity": "sha512-hZJs0BKe8L5tbaJA6XLPyGH4CDIeeEPcVEzZCFcsE59kOechMjB96FnRBSAYchOwogoKJOp5kANfxYGkDJy4GQ==",
++      "version": "1.2.9",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/rc-config/-/rc-config-1.2.9.tgz",
++      "integrity": "sha512-XRFzrdMztwzm/jC/Ca3NMUZGQnFrFOPR89jaiisTY4zZFtQzXDFVvh8rJsML27muTTAdtc0b+7luBIS3bRXx+A==",
++      "hasInstallScript": true,
+       "license": "MIT"
+     }
+   }

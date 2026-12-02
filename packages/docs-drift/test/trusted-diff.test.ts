@@ -1,0 +1,169 @@
+import { describe, expect, test } from "bun:test";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const HELPER = join(import.meta.dir, "..", "..", "..", ".github", "scripts", "docs-drift-diff.sh");
+const ACTION = join(import.meta.dir, "..", "..", "..", "actions", "docs-drift-deterministic", "action.yml");
+
+async function runCheck(args: string[]): Promise<number> {
+  const { main } = await import("../src/cli.ts");
+  const silence = process.stderr.write;
+  process.stderr.write = () => true;
+  try {
+    return await main(args);
+  } finally {
+    process.stderr.write = silence;
+  }
+}
+
+function gitIn(root: string) {
+  return (...a: string[]) =>
+    execFileSync("git", ["-c", "user.email=t@e", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...a], { cwd: root, encoding: "utf8" }).trim();
+}
+
+function runHelper(args: string[]) {
+  return spawnSync("bash", [HELPER, ...args], { encoding: "utf8" });
+}
+
+/** A base commit that documents `--fast`, and a PR head that drops it and marks the CLI binary. */
+function hiddenFlagRemoval(root: string) {
+  const git = gitIn(root);
+  git("init", "-q", "-b", "main");
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "cli.ts"), 'program.option("--fast");\nprogram.option("--keep");\n');
+  writeFileSync(join(root, "README.md"), "Pass `--fast` to skip checks.\n");
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  const base = git("rev-parse", "HEAD");
+  writeFileSync(join(root, "src", "cli.ts"), 'program.option("--keep");\n');
+  writeFileSync(join(root, ".gitattributes"), "src/cli.ts -diff\n");
+  git("add", "-A");
+  git("commit", "-qm", "drop --fast and hide it");
+  const head = git("rev-parse", "HEAD");
+  return { base, head };
+}
+
+function findingKinds(path: string): string[] {
+  const report = JSON.parse(readFileSync(path, "utf8"));
+  return report.deterministic.findings.map((f: { kind: string; doc: string }) => `${f.kind}:${f.doc}`);
+}
+
+describe("trusted docs-drift diff helper", () => {
+  test("a PR-side .gitattributes can't hide a removed flag", async () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-drift-attr-"));
+    try {
+      const { base, head } = hiddenFlagRemoval(root);
+
+      // The PR's own attributes turn the CLI change into a binary stub when git trusts them.
+      const naive = gitIn(root)("diff", "--no-ext-diff", "--no-textconv", `${base}...${head}`);
+      expect(naive).toContain("Binary files");
+      const naiveOut = join(root, "naive.json");
+      await runCheck(["check", "--deterministic-only", "--repo", root, "--base", base, "--json", naiveOut]);
+      expect(findingKinds(naiveOut)).not.toContain("removed-identifier-documented:README.md");
+
+      // The helper reads attributes from the base commit, so the flag removal shows as text.
+      const diffPath = join(root, "pr.diff");
+      const result = runHelper([root, base, head, "", diffPath]);
+      expect(result.status).toBe(0);
+      const diff = readFileSync(diffPath, "utf8");
+      expect(diff).not.toContain("Binary files");
+      expect(diff).toContain('-program.option("--fast");');
+      const out = join(root, "r.json");
+      await runCheck(["check", "--deterministic-only", "--repo", root, "--diff", diffPath, "--json", out]);
+      expect(findingKinds(out)).toContain("removed-identifier-documented:README.md");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps every literal exclude path out of rename detection", () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-drift-excludes-"));
+    const git = gitIn(root);
+    try {
+      git("init", "-q", "-b", "main");
+      mkdirSync(join(root, "src"));
+      writeFileSync(join(root, "src", "legacy.ts"), 'program.option("--fast");\nprogram.option("--keep");\n');
+      writeFileSync(join(root, "a[1].ts"), "export const one = 1;\n");
+      writeFileSync(join(root, "README.md"), "Pass `--fast` to skip checks.\n");
+      git("add", "-A");
+      git("commit", "-qm", "base");
+      const base = git("rev-parse", "HEAD");
+      mkdirSync(join(root, "fixtures"));
+      git("mv", "src/legacy.ts", "fixtures/legacy.ts");
+      writeFileSync(join(root, "a[1].ts"), "export const one = 2;\n");
+      git("add", "-A");
+      git("commit", "-qm", "move and edit");
+      const head = git("rev-parse", "HEAD");
+
+      const diffPath = join(root, "pr.diff");
+      const result = runHelper([root, base, head, "fixtures/", diffPath, "a[1].ts"]);
+      expect(result.status).toBe(0);
+      const diff = readFileSync(diffPath, "utf8");
+      expect(diff).toContain("deleted file mode");
+      expect(diff).toContain("src/legacy.ts");
+      expect(diff).not.toContain("rename from");
+      expect(diff).not.toContain("fixtures/legacy.ts");
+      expect(diff).not.toContain("a[1].ts");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rejects a ref that isn't a full SHA and a multiline exclude", () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-drift-args-"));
+    try {
+      const { base, head } = hiddenFlagRemoval(root);
+      const out = join(root, "pr.diff");
+      expect(runHelper([root, "HEAD~1", head, "", out]).status).toBe(1);
+      expect(runHelper([root, base, "--output=/tmp/x", "", out]).status).toBe(1);
+      expect(runHelper([root, base, head, "", out, "a\nb"]).status).toBe(1);
+      expect(runHelper([root, base, head, ""]).status).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the deterministic action reports a flag removal that the PR marked binary", () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-drift-action-"));
+    try {
+      const { base } = hiddenFlagRemoval(root);
+      const action = Bun.YAML.parse(readFileSync(ACTION, "utf8")) as { runs: { steps: { id?: string; run?: string }[] } };
+      const script = action.runs.steps.find((s) => s.id === "check")?.run;
+      expect(script).toBeDefined();
+      const temp = join(root, "runner-temp");
+      mkdirSync(temp);
+      const summary = join(temp, "summary.md");
+      const output = join(temp, "output.txt");
+      const run = spawnSync("bash", ["-c", script!], {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_ACTION_PATH: join(ACTION, ".."),
+          RUNNER_TEMP: temp,
+          GITHUB_STEP_SUMMARY: summary,
+          GITHUB_OUTPUT: output,
+          REPO_DIR: ".",
+          BASE: base,
+          EXCLUDE: "runner-temp\n",
+          FAIL_ON: "never",
+        },
+      });
+      expect(run.status).toBe(0);
+      expect(readFileSync(output, "utf8")).toContain("has_errors=");
+      expect(findingKinds(join(temp, "docs-drift", "report.json"))).toContain("removed-identifier-documented:README.md");
+      expect(readFileSync(join(temp, "docs-drift", "pr.diff"), "utf8")).not.toContain("Binary files");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the deterministic action builds its diff with the trusted helper", () => {
+    const action = readFileSync(ACTION, "utf8");
+    expect(action).toContain('"$tool/.github/scripts/docs-drift-diff.sh" "$checkout" "$base_sha" "$head_sha"');
+    expect(action).toContain('--diff "$out/pr.diff"');
+    expect(action).not.toContain("--base=");
+  });
+});

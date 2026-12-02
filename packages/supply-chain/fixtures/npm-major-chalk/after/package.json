@@ -1,0 +1,10 @@
+{
+  "name": "jev-fixture-npm-major-chalk",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "picocolors": "^1.1.1"
+  }
+}

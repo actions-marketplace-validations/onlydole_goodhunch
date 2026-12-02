@@ -1,0 +1,13 @@
+{
+  "id": "lantern-settings-label",
+  "project": "lantern",
+  "title": "Rename the settings save button and add a beta banner",
+  "labels": {
+    "text": {
+      "docs/settings.md": true
+    },
+    "visual": {
+      "docs/img/settings.png": true
+    }
+  }
+}

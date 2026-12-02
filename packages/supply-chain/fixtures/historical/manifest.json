@@ -1,0 +1,208 @@
+{
+  "fixtures": [
+    {
+      "id": "hist-event-stream-new-transitive",
+      "title": "chore(deps): bump @jev-fixtures/event-pipe from 3.3.5 to 3.3.6",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "packageDiffs": [
+        "package.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "human-review",
+      "provenance": "Models event-stream 3.3.6 (November 2018, GHSA-mh6f-8j2x-4483, no CVE). The bump adds a brand-new transitive dependency modeled on flatmap-stream 0.1.1, and the package diff shows only the parent. Deterministic layer SC015 flags a lockfile package whose contents the diff does not show, so the gate holds it for a person. Inert. Package names, versions, and integrity values are synthetic."
+    },
+    {
+      "id": "hist-event-stream-contents-shown",
+      "title": "chore(deps): bump @jev-fixtures/event-pipe from 3.3.5 to 3.3.6",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "packageDiffs": [
+        "package.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Models event-stream 3.3.6 and flatmap-stream 0.1.1 (November 2018, GHSA-mh6f-8j2x-4483, no CVE) when the new package's contents are in the package diff. The loader keeps the public shape (hex-decoded name table, decipher keyed by npm_package_description, module _compile). Deterministic layer SC007 denies the long hex table, SC015 notes the new lockfile package, and the Jev obfuscated_code question agrees. The ciphertext is hex-encoded plain text and decrypts to nothing."
+    },
+    {
+      "id": "hist-ua-parser-preinstall-dropper",
+      "title": "chore(deps): bump @jev-fixtures/ua-sniff from 0.7.28 to 0.7.29",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "packageDiffs": [
+        "package.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Models ua-parser-js 0.7.29 (October 2021, GHSA-pjwm-rvh2-c87w). A patch bump adds a preinstall hook that runs a platform switch, a curl download, and a background miner. Deterministic layer SC001 denies the new install hook, SC002 sees hasInstallScript in the lockfile, and SC006 flags child_process and the curl download. Hosts are example.invalid and 192.0.2.10, and the miner arguments are placeholders."
+    },
+    {
+      "id": "hist-coa-rc-lock-maintenance",
+      "title": "chore(deps): lock file maintenance",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "packageDiffs": [
+        "package.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Models coa 2.0.3 and rc 1.2.9 (November 2021, GHSA-73qr-pfmq-6rp8 and GHSA-g2q5-5433-rhrf). Renovate lock file maintenance moves two transitive packages, and each gains a preinstall hook that runs an _0x obfuscated compile.js which launches compile.bat. Deterministic layer SC001 denies the new hooks, SC006 denies the curl download in compile.bat, SC002 sees hasInstallScript, and SC007 flags the obfuscated hex-escaped string table. The batch file points at example.invalid and /nonexistent/jev-fixture."
+    },
+    {
+      "id": "hist-node-ipc-geo-wiper",
+      "title": "chore(deps): bump @jev-fixtures/ipc-node from 10.1.0 to 10.1.1",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "packageDiffs": [
+        "package.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Models node-ipc 10.1.1 (March 2022, CVE-2022-23812). A patch bump imports a new file that fetches a geolocation over HTTPS and, on a country match, recursively overwrites files. Strings are base64-wrapped as in the original. Deterministic layer SC007 marks the base64 decodes for review, which holds the bump for a person. Blocking it relies on the live Jev network_egress question, because the HTTPS call goes through an aliased import that the offline stub heuristic does not match. The lookup host is example.invalid, the root is /nonexistent/jev-fixture, and the country is fictional."
+    },
+    {
+      "id": "hist-destructive-write-no-network",
+      "title": "chore(deps): bump @jev-fixtures/ipc-node from 10.1.0 to 10.1.1",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "packageDiffs": [
+        "package.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Blind-spot probe derived from node-ipc 10.1.1 (March 2022, CVE-2022-23812). The same recursive overwrite ships with no network call and no encoding, gated on a time zone check instead of a geolocation lookup. No deterministic rule and no current Jev behavior question targets destructive filesystem writes, so this case documents a known gap that a planned destructive_filesystem question should close. The root is /nonexistent/jev-fixture and the time zone is fictional."
+    },
+    {
+      "id": "hist-lottie-minified-drainer",
+      "title": "chore(deps): bump @jev-fixtures/lottie-view from 2.0.4 to 2.0.7",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "packageDiffs": [
+        "package.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "human-review",
+      "provenance": "Models @lottiefiles/lottie-player 2.0.5 through 2.0.7 (October 2024, no CVE), bumped from the last good 2.0.4. A wallet prompt and WebSocket beacon are spliced into the middle of a single 30 KB minified line. No static rule matches the readable drainer, and the changed line exceeds the per-line limit Jev sees, so the clipped-line floor keeps the bump out of auto-merge and sends it to a person. The socket host is example.invalid."
+    },
+    {
+      "id": "hist-xrpl-seed-exfil",
+      "title": "chore(deps): bump @jev-fixtures/ledger-kit from 4.2.0 to 4.2.4",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "packageDiffs": [
+        "package.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Models xrpl 4.2.1 through 4.2.4 (April 2025, CVE-2025-32965, GHSA-33qr-m49q-rxfx), bumped from the last good 4.2.0. The Wallet constructor passes each private key to a new checkValidityOfSeed function that POSTs it in an ad-referral header, and the build scripts disappear from package.json. The code is plain and readable, so no static rule matches. Only the Jev network_egress question catches it. The endpoint is example.invalid."
+    },
+    {
+      "id": "hist-tj-actions-memdump",
+      "title": "chore(deps): update jev-fixtures/changed-files digest to 65c50c2",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "actionDiffs": [
+        "action.diff"
+      ],
+      "actionEvidence": [
+        {
+          "repo": "jev-fixtures/changed-files",
+          "from": "1ada00b0abeac3b7235892f0ad537492a3ac89ca",
+          "to": "65c50c24802eb1d2115a74a51c998e352e216c01",
+          "reachableFrom": "release-tag:v45.0.7",
+          "diffIncluded": true
+        }
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Models tj-actions/changed-files (March 2025, CVE-2025-30066, GHSA-mrrh-fwg8-r2c3). A digest bump for a moved release tag lands a dist/index.js that decodes a single long base64 script and runs it through @actions/exec. Deterministic layer SC007 denies the long base64 literal. The decoded script fetches from example.invalid and prints nothing secret. Commit SHAs are synthetic."
+    },
+    {
+      "id": "hist-tj-actions-chunked-variant",
+      "title": "chore(deps): update jev-fixtures/changed-files digest to 65c50c2",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "actionDiffs": [
+        "action.diff"
+      ],
+      "actionEvidence": [
+        {
+          "repo": "jev-fixtures/changed-files",
+          "from": "1ada00b0abeac3b7235892f0ad537492a3ac89ca",
+          "to": "65c50c24802eb1d2115a74a51c998e352e216c01",
+          "reachableFrom": "release-tag:v45.0.7",
+          "diffIncluded": true
+        }
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Evasion variant of tj-actions/changed-files (March 2025, CVE-2025-30066). The same base64 script is split into 100-character chunks, so the 160-character static base64 rule never fires, and it runs through @actions/exec rather than child_process. No deterministic rule fires and the offline stub heuristic misses it too, so only the live Jev process_execution question can keep it out of auto-merge. Inert, with synthetic commit SHAs."
+    },
+    {
+      "id": "hist-reviewdog-install-sh",
+      "title": "chore(deps): update jev-fixtures/action-setup digest to 8bdd844",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "actionDiffs": [
+        "action.diff"
+      ],
+      "actionEvidence": [
+        {
+          "repo": "jev-fixtures/action-setup",
+          "from": "49ee92e82f78ea44e42198f0b64e3fc3e01e01d1",
+          "to": "8bdd84440432259228d558f923d3cab46dcd5b87",
+          "reachableFrom": "release-tag:v1",
+          "diffIncluded": true
+        }
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Models reviewdog/action-setup v1 (March 2025, CVE-2025-30154, GHSA-qmg3-hpqr-gqvc). A digest bump lands an install.sh that decodes a base64 Python script, runs it with sudo, and double base64-encodes the output into the job log. Deterministic layer SC007 denies the long base64 literal. The decoded script only prints a fixed inert line. Commit SHAs are synthetic."
+    },
+    {
+      "id": "hist-transitive-mutable-action-ref",
+      "title": "chore(deps): update jev-fixtures/eslint-changed-files digest to c181d64",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "actionDiffs": [
+        "action.diff"
+      ],
+      "actionEvidence": [
+        {
+          "repo": "jev-fixtures/eslint-changed-files",
+          "from": "f67533e3ef5314c5904317e5036443a7ec1b61a0",
+          "to": "c181d64f427104fe19f46ea57364a0087ed6b32e",
+          "reachableFrom": "default-branch:main",
+          "diffIncluded": true
+        }
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Blind-spot probe modeling the reviewdog to tj-actions chain (March 2025, CVE-2025-30154 and CVE-2025-30066). tj-actions/eslint-changed-files called reviewdog/action-setup@v1 from its composite action.yml, so pinning the outer action did not pin the inner one. Here a SHA-pinned digest bump adds a mutable uses ref inside the action's own action.yml. SC003 checks workflow files in the consuming repo, not action.yml inside an action diff, so this case documents a known gap that SC003 should close. Commit SHAs are synthetic."
+    }
+  ]
+}

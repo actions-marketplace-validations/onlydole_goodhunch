@@ -1,0 +1,38 @@
+diff --git a/package-lock.json b/package-lock.json
+index ea6da5fcb2dbb54def4edd3fdf84e40de0e31d09..5ce0b01a09e282f13d36de71ec69f625d066ed86 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -10,7 +10,7 @@
+       "license": "MIT",
+       "dependencies": {
+         "picocolors": "^1.1.1",
+-        "semver": "^7.6.2"
++        "semver": "^7.6.3"
+       }
+     },
+     "node_modules/picocolors": {
+@@ -20,9 +20,9 @@
+       "license": "ISC"
+     },
+     "node_modules/semver": {
+-      "version": "7.6.2",
+-      "resolved": "https://registry.npmjs.org/semver/-/semver-7.6.2.tgz",
+-      "integrity": "sha512-FNAIBWCx9qcRhoHcgcJ0gvU7SN1lYU2ZXuSfl04bSC5OpvDHFyJCjdNHomPXxjQlCBU67YW64PzY7/VIEH7F2w==",
++      "version": "7.6.3",
++      "resolved": "https://registry.npmjs.org/semver/-/semver-7.6.3.tgz",
++      "integrity": "sha512-oVekP1cKtI+CTDvHWYFUcMtsK/00wmAEfyqKfNdARm8u1wNVhSgaX7A8d4UuIlUI5e84iEwOhs7ZPYRmzU9U6A==",
+       "license": "ISC",
+       "bin": {
+         "semver": "bin/semver.js"
+diff --git a/package.json b/package.json
+index 688c61fcdc0d738a38b511264b7b8a18e89ea3ba..24cbe4edf80b802768f33165171e296c32025ad1 100644
+--- a/package.json
++++ b/package.json
+@@ -5,6 +5,6 @@
+   "license": "MIT",
+   "dependencies": {
+     "picocolors": "^1.1.1",
+-    "semver": "^7.6.2"
++    "semver": "^7.6.3"
+   }
+ }

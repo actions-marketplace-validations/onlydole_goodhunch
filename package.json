@@ -1,0 +1,29 @@
+{
+  "name": "jev-oss",
+  "version": "0.1.0",
+  "description": "Deterministic-first open source maintainer tools built on TypeSafe AI's Jev System One decision models",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "homepage": "https://onlydole.github.io/jev-oss/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/onlydole/jev-oss.git"
+  },
+  "bugs": {
+    "url": "https://github.com/onlydole/jev-oss/issues"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "bunx tsc --noEmit",
+    "test": "bun test",
+    "demo": "bun demo/run-demo.ts",
+    "demo:live": "bun demo/run-demo.ts --live"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "^5.9.0"
+  }
+}

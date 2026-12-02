@@ -1,0 +1,24 @@
+{
+  "name": "@jev-oss/docs-drift",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PR documentation, AGENTS.md, and UI screenshot drift detector built on TypeSafe AI's Jev.",
+  "license": "MIT",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "docs-drift": "./src/cli.ts"
+  },
+  "scripts": {
+    "cli": "bun src/cli.ts",
+    "replay": "bun src/cli.ts replay --stub",
+    "fixtures:screens": "bun src/fixture-screens.ts"
+  },
+  "dependencies": {
+    "@jev-oss/core": "workspace:*",
+    "@typesafe-ai/sdk": "^0.7.0"
+  }
+}

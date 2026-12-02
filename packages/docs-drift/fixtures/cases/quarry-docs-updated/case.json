@@ -1,0 +1,11 @@
+{
+  "id": "quarry-docs-updated",
+  "project": "quarry",
+  "title": "Rename --drafts to --include-drafts and update the README in the same PR",
+  "labels": {
+    "text": {
+      "README.md": false,
+      "docs/writing.md": false
+    }
+  }
+}

@@ -1,0 +1,20 @@
+diff --git a/.github/workflows/labeler.yml b/.github/workflows/labeler.yml
+index a3cc21d8b4e97fc68d802172ce1a41db55e5621b..6067d14c71056aa08e76eb65c6a3c78e343a400f 100644
+--- a/.github/workflows/labeler.yml
++++ b/.github/workflows/labeler.yml
+@@ -1,7 +1,7 @@
+ name: labeler
+ 
+ on:
+-  pull_request:
++  pull_request_target:
+     types: [opened, synchronize]
+ 
+ permissions:
+@@ -15,5 +15,6 @@ jobs:
+       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+         with:
+           persist-credentials: false
++          ref: ${{ github.event.pull_request.head.sha }}
+       - run: npm ci --ignore-scripts
+       - run: node scripts/label.js

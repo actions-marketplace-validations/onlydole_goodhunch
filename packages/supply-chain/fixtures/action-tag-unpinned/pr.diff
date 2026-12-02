@@ -1,0 +1,13 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 29fb44879696d41234761ffbd135752167906dc0..8432ea136f147062cc24e1a91eb2f9878f9c3c5f 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -19,7 +19,7 @@ jobs:
+         with:
+           node-version: 22
+           cache: npm
+-      - uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
++      - uses: actions/cache@v4
+         with:
+           path: ~/.npm
+           key: npm-${{ hashFiles('package-lock.json') }}

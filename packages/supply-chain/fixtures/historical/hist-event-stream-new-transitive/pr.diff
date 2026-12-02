@@ -1,0 +1,40 @@
+diff --git a/package-lock.json b/package-lock.json
+index 8ec424d263b12bd29e7364b1fa9b1df0bd6e68d4..2429f876ab8197a51960006232621ba792bd4aca 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,13 +9,19 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/event-pipe": "^3.3.5"
++        "@jev-fixtures/event-pipe": "^3.3.6"
+       }
+     },
+     "node_modules/@jev-fixtures/event-pipe": {
+-      "version": "3.3.5",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/event-pipe/-/event-pipe-3.3.5.tgz",
+-      "integrity": "sha512-ACdl3aulrTFtKAnYjRGuHjUdqaguwp5KmSkntyzTTZqv6Db1A96S6+n5tTuM0n0XvMMaPGcghyNRNmWSHm0wvA==",
++      "version": "3.3.6",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/event-pipe/-/event-pipe-3.3.6.tgz",
++      "integrity": "sha512-bHSIKdlueCQCbBgNLFmtEZsMZiIJa0ESeVvEYi8NDejkfwMNtp3GEAWm2uLaLq+1Nco94Lndz+RcGQKjHdMD0w==",
++      "license": "MIT"
++    },
++    "node_modules/@jev-fixtures/flatmap-pipe": {
++      "version": "0.1.1",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/flatmap-pipe/-/flatmap-pipe-0.1.1.tgz",
++      "integrity": "sha512-9Ei24gnwVNDS2h1Wb8kg2xjWkKCV9Zh08Sbr50dv7lfEmDjoSWV/FJ1ChEUK31kraNma7rZYvQDjsaq9JdqkAA==",
+       "license": "MIT"
+     }
+   }
+diff --git a/package.json b/package.json
+index e44016f87845d7a4d3cf49b863177a122e0ae022..ce5b6152c197152dcf6116c66ab29176faa747c0 100644
+--- a/package.json
++++ b/package.json
+@@ -4,6 +4,6 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/event-pipe": "^3.3.5"
++    "@jev-fixtures/event-pipe": "^3.3.6"
+   }
+ }

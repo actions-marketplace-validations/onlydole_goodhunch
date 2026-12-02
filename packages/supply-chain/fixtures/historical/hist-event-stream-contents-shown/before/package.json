@@ -1,0 +1,9 @@
+{
+  "name": "jev-hist-event-stream",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@jev-fixtures/event-pipe": "^3.3.5"
+  }
+}

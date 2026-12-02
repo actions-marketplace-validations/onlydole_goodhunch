@@ -1,0 +1,11 @@
+{
+  "id": "lantern-agents-scripts",
+  "project": "lantern",
+  "title": "Replace the lint script with check and run vitest once",
+  "labels": {
+    "text": {
+      "AGENTS.md": true,
+      "README.md": false
+    }
+  }
+}

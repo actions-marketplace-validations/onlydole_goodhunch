@@ -1,0 +1,18 @@
+diff --git a/package.json b/package.json
+index da41450..84faead 100644
+--- a/package.json
++++ b/package.json
+@@ -1,11 +1,11 @@
+ {
+   "name": "tidepool",
+-  "version": "2.3.0",
++  "version": "3.0.0",
+   "description": "Token bucket rate limiting for Node.js services",
+   "type": "module",
+   "main": "dist/index.js",
+   "engines": {
+-    "node": ">=18"
++    "node": ">=20"
+   },
+   "scripts": {
+     "build": "tsc -p .",

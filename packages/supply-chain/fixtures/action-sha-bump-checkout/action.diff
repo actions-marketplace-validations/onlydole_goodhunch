@@ -1,0 +1,287 @@
+diff --git a/actions/actions/checkout/CHANGELOG.md b/actions/actions/checkout/CHANGELOG.md
+index b127df3dc..a96c76eb7 100644
+--- a/actions/actions/checkout/CHANGELOG.md
++++ b/actions/actions/checkout/CHANGELOG.md
+@@ -1,5 +1,9 @@
+ # Changelog
+ 
++## v4.2.2
++* `url-helper.ts` now leverages well-known environment variables by @jww3 in https://github.com/actions/checkout/pull/1941
++* Expand unit test coverage for `isGhes` by @jww3 in https://github.com/actions/checkout/pull/1946
++
+ ## v4.2.1
+ * Check out other refs/* by commit if provided, fall back to ref by @orhantoy in https://github.com/actions/checkout/pull/1924
+ 
+diff --git a/actions/actions/checkout/__test__/url-helper.test.ts b/actions/actions/checkout/__test__/url-helper.test.ts
+new file mode 100644
+index 000000000..57cb28f6d
+--- /dev/null
++++ b/actions/actions/checkout/__test__/url-helper.test.ts
+@@ -0,0 +1,92 @@
++import * as urlHelper from '../src/url-helper'
++
++describe('getServerUrl tests', () => {
++  it('basics', async () => {
++    // Note that URL::toString will append a trailing / when passed just a domain name ...
++    expect(urlHelper.getServerUrl().toString()).toBe('https://github.com/')
++    expect(urlHelper.getServerUrl(' ').toString()).toBe('https://github.com/')
++    expect(urlHelper.getServerUrl('   ').toString()).toBe('https://github.com/')
++    expect(urlHelper.getServerUrl('http://contoso.com').toString()).toBe(
++      'http://contoso.com/'
++    )
++    expect(urlHelper.getServerUrl('https://contoso.com').toString()).toBe(
++      'https://contoso.com/'
++    )
++    expect(urlHelper.getServerUrl('https://contoso.com/').toString()).toBe(
++      'https://contoso.com/'
++    )
++
++    // ... but can't make that same assumption when passed an URL that includes some deeper path.
++    expect(urlHelper.getServerUrl('https://contoso.com/a/b').toString()).toBe(
++      'https://contoso.com/a/b'
++    )
++  })
++})
++
++describe('isGhes tests', () => {
++  const pristineEnv = process.env
++
++  beforeEach(() => {
++    jest.resetModules()
++    process.env = {...pristineEnv}
++  })
++
++  afterAll(() => {
++    process.env = pristineEnv
++  })
++
++  it('basics', async () => {
++    delete process.env['GITHUB_SERVER_URL']
++    expect(urlHelper.isGhes()).toBeFalsy()
++    expect(urlHelper.isGhes('https://github.com')).toBeFalsy()
++    expect(urlHelper.isGhes('https://contoso.ghe.com')).toBeFalsy()
++    expect(urlHelper.isGhes('https://test.github.localhost')).toBeFalsy()
++    expect(urlHelper.isGhes('https://src.onpremise.fabrikam.com')).toBeTruthy()
++  })
++
++  it('returns false when the GITHUB_SERVER_URL environment variable is not defined', async () => {
++    delete process.env['GITHUB_SERVER_URL']
++    expect(urlHelper.isGhes()).toBeFalsy()
++  })
++
++  it('returns false when the GITHUB_SERVER_URL environment variable is set to github.com', async () => {
++    process.env['GITHUB_SERVER_URL'] = 'https://github.com'
++    expect(urlHelper.isGhes()).toBeFalsy()
++  })
++
++  it('returns false when the GITHUB_SERVER_URL environment variable is set to a GitHub Enterprise Cloud-style URL', async () => {
++    process.env['GITHUB_SERVER_URL'] = 'https://contoso.ghe.com'
++    expect(urlHelper.isGhes()).toBeFalsy()
++  })
++
++  it('returns false when the GITHUB_SERVER_URL environment variable has a .localhost suffix', async () => {
++    process.env['GITHUB_SERVER_URL'] = 'https://mock-github.localhost'
++    expect(urlHelper.isGhes()).toBeFalsy()
++  })
++
++  it('returns true when the GITHUB_SERVER_URL environment variable is set to some other URL', async () => {
++    process.env['GITHUB_SERVER_URL'] = 'https://src.onpremise.fabrikam.com'
++    expect(urlHelper.isGhes()).toBeTruthy()
++  })
++})
++
++describe('getServerApiUrl tests', () => {
++  it('basics', async () => {
++    expect(urlHelper.getServerApiUrl()).toBe('https://api.github.com')
++    expect(urlHelper.getServerApiUrl('https://github.com')).toBe(
++      'https://api.github.com'
++    )
++    expect(urlHelper.getServerApiUrl('https://GitHub.com')).toBe(
++      'https://api.github.com'
++    )
++    expect(urlHelper.getServerApiUrl('https://contoso.ghe.com')).toBe(
++      'https://api.contoso.ghe.com'
++    )
++    expect(urlHelper.getServerApiUrl('https://fabrikam.GHE.COM')).toBe(
++      'https://api.fabrikam.ghe.com'
++    )
++    expect(
++      urlHelper.getServerApiUrl('https://src.onpremise.fabrikam.com')
++    ).toBe('https://src.onpremise.fabrikam.com/api/v3')
++  })
++})
+diff --git a/actions/actions/checkout/dist/index.js b/actions/actions/checkout/dist/index.js
+index d86415e06..b0db71380 100644
+--- a/actions/actions/checkout/dist/index.js
++++ b/actions/actions/checkout/dist/index.js
+@@ -2454,22 +2454,50 @@ function getFetchUrl(settings) {
+     return `${serviceUrl.origin}/${encodedOwner}/${encodedName}`;
+ }
+ function getServerUrl(url) {
+-    let urlValue = url && url.trim().length > 0
+-        ? url
+-        : process.env['GITHUB_SERVER_URL'] || 'https://github.com';
+-    return new url_1.URL(urlValue);
++    let resolvedUrl = process.env['GITHUB_SERVER_URL'] || 'https://github.com';
++    if (hasContent(url, WhitespaceMode.Trim)) {
++        resolvedUrl = url;
++    }
++    return new url_1.URL(resolvedUrl);
+ }
+ function getServerApiUrl(url) {
+-    let apiUrl = 'https://api.github.com';
+-    if (isGhes(url)) {
+-        const serverUrl = getServerUrl(url);
+-        apiUrl = new url_1.URL(`${serverUrl.origin}/api/v3`).toString();
++    if (hasContent(url, WhitespaceMode.Trim)) {
++        let serverUrl = getServerUrl(url);
++        if (isGhes(url)) {
++            serverUrl.pathname = 'api/v3';
++        }
++        else {
++            serverUrl.hostname = 'api.' + serverUrl.hostname;
++        }
++        return pruneSuffix(serverUrl.toString(), '/');
+     }
+-    return apiUrl;
++    return process.env['GITHUB_API_URL'] || 'https://api.github.com';
+ }
+ function isGhes(url) {
+-    const ghUrl = getServerUrl(url);
+-    return ghUrl.hostname.toUpperCase() !== 'GITHUB.COM';
++    const ghUrl = new url_1.URL(url || process.env['GITHUB_SERVER_URL'] || 'https://github.com');
++    const hostname = ghUrl.hostname.trimEnd().toUpperCase();
++    const isGitHubHost = hostname === 'GITHUB.COM';
++    const isGitHubEnterpriseCloudHost = hostname.endsWith('.GHE.COM');
++    const isLocalHost = hostname.endsWith('.LOCALHOST');
++    return !isGitHubHost && !isGitHubEnterpriseCloudHost && !isLocalHost;
++}
++function pruneSuffix(text, suffix) {
++    if (hasContent(suffix, WhitespaceMode.Preserve) && (text === null || text === void 0 ? void 0 : text.endsWith(suffix))) {
++        return text.substring(0, text.length - suffix.length);
++    }
++    return text;
++}
++var WhitespaceMode;
++(function (WhitespaceMode) {
++    WhitespaceMode[WhitespaceMode["Trim"] = 0] = "Trim";
++    WhitespaceMode[WhitespaceMode["Preserve"] = 1] = "Preserve";
++})(WhitespaceMode || (WhitespaceMode = {}));
++function hasContent(text, whitespaceMode) {
++    let refinedText = text !== null && text !== void 0 ? text : '';
++    if (whitespaceMode == WhitespaceMode.Trim) {
++        refinedText = refinedText.trim();
++    }
++    return refinedText.length > 0;
+ }
+ 
+ 
+diff --git a/actions/actions/checkout/package-lock.json b/actions/actions/checkout/package-lock.json
+index 281b2eaf7..25753a2fd 100644
+--- a/actions/actions/checkout/package-lock.json
++++ b/actions/actions/checkout/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "checkout",
+-  "version": "4.2.1",
++  "version": "4.2.2",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "checkout",
+-      "version": "4.2.1",
++      "version": "4.2.2",
+       "license": "MIT",
+       "dependencies": {
+         "@actions/core": "^1.10.1",
+diff --git a/actions/actions/checkout/package.json b/actions/actions/checkout/package.json
+index e145004cf..5661d7006 100644
+--- a/actions/actions/checkout/package.json
++++ b/actions/actions/checkout/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "checkout",
+-  "version": "4.2.1",
++  "version": "4.2.2",
+   "description": "checkout action",
+   "main": "lib/main.js",
+   "scripts": {
+diff --git a/actions/actions/checkout/src/url-helper.ts b/actions/actions/checkout/src/url-helper.ts
+index 64ecbf3fb..17a0842a4 100644
+--- a/actions/actions/checkout/src/url-helper.ts
++++ b/actions/actions/checkout/src/url-helper.ts
+@@ -21,26 +21,61 @@ export function getFetchUrl(settings: IGitSourceSettings): string {
+ }
+ 
+ export function getServerUrl(url?: string): URL {
+-  let urlValue =
+-    url && url.trim().length > 0
+-      ? url
+-      : process.env['GITHUB_SERVER_URL'] || 'https://github.com'
+-  return new URL(urlValue)
++  let resolvedUrl = process.env['GITHUB_SERVER_URL'] || 'https://github.com'
++  if (hasContent(url, WhitespaceMode.Trim)) {
++    resolvedUrl = url!
++  }
++
++  return new URL(resolvedUrl)
+ }
+ 
+ export function getServerApiUrl(url?: string): string {
+-  let apiUrl = 'https://api.github.com'
++  if (hasContent(url, WhitespaceMode.Trim)) {
++    let serverUrl = getServerUrl(url)
++    if (isGhes(url)) {
++      serverUrl.pathname = 'api/v3'
++    } else {
++      serverUrl.hostname = 'api.' + serverUrl.hostname
++    }
+ 
+-  if (isGhes(url)) {
+-    const serverUrl = getServerUrl(url)
+-    apiUrl = new URL(`${serverUrl.origin}/api/v3`).toString()
++    return pruneSuffix(serverUrl.toString(), '/')
+   }
+ 
+-  return apiUrl
++  return process.env['GITHUB_API_URL'] || 'https://api.github.com'
+ }
+ 
+ export function isGhes(url?: string): boolean {
+-  const ghUrl = getServerUrl(url)
++  const ghUrl = new URL(
++    url || process.env['GITHUB_SERVER_URL'] || 'https://github.com'
++  )
++
++  const hostname = ghUrl.hostname.trimEnd().toUpperCase()
++  const isGitHubHost = hostname === 'GITHUB.COM'
++  const isGitHubEnterpriseCloudHost = hostname.endsWith('.GHE.COM')
++  const isLocalHost = hostname.endsWith('.LOCALHOST')
++
++  return !isGitHubHost && !isGitHubEnterpriseCloudHost && !isLocalHost
++}
+ 
+-  return ghUrl.hostname.toUpperCase() !== 'GITHUB.COM'
++function pruneSuffix(text: string, suffix: string) {
++  if (hasContent(suffix, WhitespaceMode.Preserve) && text?.endsWith(suffix)) {
++    return text.substring(0, text.length - suffix.length)
++  }
++  return text
++}
++
++enum WhitespaceMode {
++  Trim,
++  Preserve
++}
++
++function hasContent(
++  text: string | undefined,
++  whitespaceMode: WhitespaceMode
++): boolean {
++  let refinedText = text ?? ''
++  if (whitespaceMode == WhitespaceMode.Trim) {
++    refinedText = refinedText.trim()
++  }
++  return refinedText.length > 0
+ }

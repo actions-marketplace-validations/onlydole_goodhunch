@@ -1,0 +1,52 @@
+# Runs the type check, the offline test suite, and the three shadow replays on every pull request
+# and every push to main.
+#
+# Nothing here needs a secret. The tests and replays use deterministic stubs and fixtures, so
+# this workflow never calls the TypeSafe API. The live tests skip without TYPESAFE_API_KEY.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Typecheck, tests, and replays
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test
+        run: bun test
+
+      # The READMEs show these three commands, so a broken replay is a broken quick start.
+      - name: Replay the docs-drift fixtures
+        run: bun packages/docs-drift/src/cli.ts replay --stub
+
+      - name: Replay the sec-triage fixtures
+        run: bun packages/sec-triage/src/cli.ts replay --stub --format summary
+
+      - name: Replay the supply-chain fixtures
+        run: bun packages/supply-chain/src/cli.ts replay --stub --markdown

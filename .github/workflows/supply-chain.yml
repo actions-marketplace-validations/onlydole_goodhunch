@@ -1,0 +1,240 @@
+name: supply-chain
+
+# Behavioral diff gate for Dependabot and Renovate pull requests.
+# The check passes when the gate says auto-merge-safe, or when it says human-review and a
+# maintainer's latest review approves the exact head commit. block-and-escalate always fails,
+# and only an admin ruleset bypass gets past it.
+#
+# Runs on pull_request and pull_request_review (never pull_request_target) with a read-only
+# token. The gate code and its dependencies come from the base commit, and nothing from the PR is
+# installed or executed. GitHub still reads this workflow file itself from the PR's merge commit,
+# so a PR that edits this file can change how it runs. Protect it with CODEOWNERS and required
+# code owner review, or run it as an organization ruleset required workflow (see the README).
+#
+# Every review event runs the full gate. A job that skipped itself on some reviews would post a
+# skipped check, which GitHub counts as passing, so a comment could clear a block. Review runs
+# get the same TYPESAFE_API_KEY as pull_request runs. Only the bot and people with write access
+# can push to a bot's branch, and write access already exposes repository secrets.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+
+# A new push cancels the run for the old head. A review never cancels a run in progress, because
+# anyone can submit a comment review, and a stream of them would keep the gate from finishing.
+# Review runs queue behind the run in progress, and the newest queued run always starts.
+concurrency:
+  group: supply-chain-${{ github.event.pull_request.number }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' ||
+      github.event.pull_request.user.login == 'renovate[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      decision: ${{ steps.gate.outputs.decision }}
+    steps:
+      - name: Check out base commit (trusted gate code)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: gate
+          persist-credentials: false
+
+      - name: Check out pull request head (data only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install gate dependencies without lifecycle scripts
+        working-directory: gate
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build pull request diff
+        working-directory: pr
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # --full-index names every changed file's exact before and after blob, which the gate
+          # loads from this checkout with git cat-file and parses as whole files.
+          git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --full-index \
+            "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
+          # The three-dot diff starts at the merge base, which is what the old blobs must match.
+          echo "MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")" >> "$GITHUB_ENV"
+
+      - name: Diff pinned package tarballs
+        env:
+          CLI: ${{ github.workspace }}/gate/packages/supply-chain/src/cli.ts
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -u
+          : > "$RUNNER_TEMP/packages.diff"
+          : > "$RUNNER_TEMP/gaps.txt"
+          : > "$RUNNER_TEMP/evidence.jsonl"
+          status=0
+          bun "$CLI" bumps --limit 25 --repo "$GITHUB_WORKSPACE/pr" \
+            "--base-rev=$MERGE_BASE" "--head-rev=$HEAD_SHA" \
+            --diff "$RUNNER_TEMP/pr.diff" > "$RUNNER_TEMP/bumps.txt" || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "bumps-over-limit" >> "$RUNNER_TEMP/gaps.txt"
+          elif [ "$status" -ne 0 ]; then
+            echo "bumps-failed" >> "$RUNNER_TEMP/gaps.txt"
+          fi
+          # npm pack downloads each exact tarball without running scripts. package-diff refuses
+          # any tarball whose bytes don't match the integrity the lockfile pins, then diffs the
+          # extracted bytes with git, so the diff is of the code that will install.
+          n=0
+          while read -r from to from_integrity to_integrity; do
+            n=$((n + 1))
+            name="${to%@*}"
+            work="$RUNNER_TEMP/pkg-$n"
+            mkdir -p "$work/old" "$work/new"
+            if ! npm pack --ignore-scripts --silent --pack-destination "$work/old" "$from" > /dev/null ||
+              ! npm pack --ignore-scripts --silent --pack-destination "$work/new" "$to" > /dev/null; then
+              echo "npm-pack:$to" >> "$RUNNER_TEMP/gaps.txt"
+              continue
+            fi
+            old_tgz="$(find "$work/old" -maxdepth 1 -name '*.tgz' | head -n 1)"
+            new_tgz="$(find "$work/new" -maxdepth 1 -name '*.tgz' | head -n 1)"
+            rc=0
+            bun "$CLI" package-diff --name "$name" \
+              "--from-version=${from##*@}" "--to-version=${to##*@}" \
+              --from-tarball "$old_tgz" --to-tarball "$new_tgz" \
+              "--from-integrity=$from_integrity" "--to-integrity=$to_integrity" \
+              --evidence "$RUNNER_TEMP/evidence.jsonl" \
+              >> "$RUNNER_TEMP/packages.diff" || rc=$?
+            if [ "$rc" -eq 3 ]; then
+              echo "integrity:$to" >> "$RUNNER_TEMP/gaps.txt"
+            elif [ "$rc" -ne 0 ]; then
+              echo "package-diff:$to" >> "$RUNNER_TEMP/gaps.txt"
+            fi
+          done < "$RUNNER_TEMP/bumps.txt"
+
+      - name: Fetch pull request reviews
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # A maintainer approval of the head commit clears human-review. If the reviews can't be
+          # read, the gate sees an empty list, so nothing is cleared and nothing else changes.
+          if gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/reviews" > "$RUNNER_TEMP/reviews-pages.json" &&
+            jq -e 'add // [] | arrays' "$RUNNER_TEMP/reviews-pages.json" > "$RUNNER_TEMP/reviews.json"; then
+            echo "reviews: $(jq length "$RUNNER_TEMP/reviews.json")"
+          else
+            echo "::warning title=supply-chain::could not read pull request reviews, no approval can clear this run"
+            echo '[]' > "$RUNNER_TEMP/reviews.json"
+          fi
+          # Each approver's and change requester's repository permission. Organization membership
+          # alone doesn't count, and a change request from someone whose permission is unknown blocks.
+          echo '{}' > "$RUNNER_TEMP/permissions.json"
+          jq -r '.[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED") | .user.login' "$RUNNER_TEMP/reviews.json" | sort -u |
+            while read -r login; do
+              level="$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission 2> /dev/null || echo unknown)"
+              echo "permission: $login $level"
+              jq --arg l "$login" --arg p "$level" '. + {($l): $p}' "$RUNNER_TEMP/permissions.json" > "$RUNNER_TEMP/permissions.next"
+              mv "$RUNNER_TEMP/permissions.next" "$RUNNER_TEMP/permissions.json"
+            done
+
+      - name: Run gate
+        id: gate
+        env:
+          CLI: ${{ github.workspace }}/gate/packages/supply-chain/src/cli.ts
+          GH_TOKEN: ${{ github.token }}
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MAINTAINERS: ${{ vars.SUPPLY_CHAIN_MAINTAINERS }}
+        run: |
+          set -u
+          report="$RUNNER_TEMP/supply-chain-report.json"
+          # PR metadata uses --flag=value so a title that starts with a dash stays a value.
+          args=(
+            --diff "$RUNNER_TEMP/pr.diff"
+            --package-diff "$RUNNER_TEMP/packages.diff"
+            --repo "$GITHUB_WORKSPACE/pr"
+            "--base-rev=$MERGE_BASE"
+            "--head-rev=$HEAD_SHA"
+            --evidence "$RUNNER_TEMP/evidence.jsonl"
+            --verify-actions
+            --reviews "$RUNNER_TEMP/reviews.json"
+            --reviewer-permissions "$RUNNER_TEMP/permissions.json"
+            "--head-sha=$HEAD_SHA"
+            "--maintainer=$MAINTAINERS"
+            --json "$report"
+            --xray-on-risk
+            --annotations
+            "--title=$PR_TITLE"
+            "--author=$PR_AUTHOR"
+            "--head-ref=$HEAD_REF"
+            "--base-ref=$BASE_REF"
+          )
+          while read -r gap; do
+            if [ -n "$gap" ]; then args+=("--incomplete=$gap"); fi
+          done < "$RUNNER_TEMP/gaps.txt"
+          code=0
+          bun "$CLI" gate "${args[@]}" || code=$?
+          decision="$(jq -r '.decision // "unknown"' "$report" 2> /dev/null || echo unknown)"
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          # Exit 0 only counts when the report agrees: auto-merge-safe, or human-review that a
+          # maintainer approval cleared.
+          if [ "$code" -eq 0 ] && ! jq -e '.exitCode == 0 and (.decision == "auto-merge-safe" or (.decision == "human-review" and .clearedBy != null))' "$report" > /dev/null; then
+            echo "::error title=supply-chain::gate exited 0 without a passing report"
+            exit 1
+          fi
+          exit "$code"
+
+      - name: Upload gate report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supply-chain-report
+          path: ${{ runner.temp }}/supply-chain-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Opt in with the repository variable SUPPLY_CHAIN_AUTOMERGE=true and "Allow auto-merge" in the
+  # repository settings, and only when the gate job is a required check. GitHub's auto-merge waits
+  # for every required check and review, and a later push re-runs the gate on the new head, so
+  # this only saves the click. It never checks out or runs anything from the pull request.
+  automerge:
+    needs: gate
+    if: >-
+      vars.SUPPLY_CHAIN_AUTOMERGE == 'true' &&
+      github.event_name == 'pull_request' &&
+      needs.gate.outputs.decision == 'auto-merge-safe' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Enable auto-merge for the analyzed head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"

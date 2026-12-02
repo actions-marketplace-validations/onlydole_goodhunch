@@ -1,0 +1,13 @@
+diff --git a/web/src/Header.tsx b/web/src/Header.tsx
+index 6b9bc94..54062c7 100644
+--- a/web/src/Header.tsx
++++ b/web/src/Header.tsx
+@@ -1,7 +1,7 @@
+ export function Header() {
+   return (
+     <header className="topbar">
+-      <nav aria-label="Main navigation">
++      <nav aria-label="Primary navigation">
+         <a href="/">Lantern</a>
+       </nav>
+     </header>

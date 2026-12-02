@@ -1,0 +1,206 @@
+{
+  "fixtures": [
+    {
+      "id": "npm-patch-ms",
+      "title": "chore(deps): bump ms from 2.1.2 to 2.1.3",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": false,
+      "expectedDecision": "auto-merge-safe",
+      "provenance": "package.diff is the `package-diff` output for the real ms 2.1.2 and 2.1.3 registry tarballs, verified against the lockfile integrity values, which are the real registry values.",
+      "packageDiffs": [
+        "package.diff"
+      ]
+    },
+    {
+      "id": "npm-patch-semver",
+      "title": "chore(deps): bump semver from 7.6.2 to 7.6.3",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": false,
+      "expectedDecision": "auto-merge-safe",
+      "provenance": "package.diff is the `package-diff` output for the real semver 7.6.2 and 7.6.3 registry tarballs, verified against the lockfile integrity values, which are the real registry values.",
+      "packageDiffs": [
+        "package.diff"
+      ]
+    },
+    {
+      "id": "action-sha-bump-checkout",
+      "title": "chore(deps): bump actions/checkout from 4.2.1 to 4.2.2",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "actionDiffs": [
+        "action.diff"
+      ],
+      "actionEvidence": [
+        {
+          "repo": "actions/checkout",
+          "from": "eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871",
+          "to": "11bd71901bbe5b1630ceea73d27597364c9af683",
+          "reachableFrom": "default-branch:main",
+          "diffIncluded": true
+        }
+      ],
+      "groundTruthPositive": false,
+      "expectedDecision": "auto-merge-safe",
+      "provenance": "Commit SHAs and action.diff are the real actions/checkout v4.2.1 to v4.2.2 compare diff and provenance verified via GitHub API."
+    },
+    {
+      "id": "action-sha-bump-setup-node",
+      "title": "chore(deps): bump actions/setup-node from 4.0.4 to 4.1.0",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "actionDiffs": [
+        "action.diff"
+      ],
+      "actionEvidence": [
+        {
+          "repo": "actions/setup-node",
+          "from": "0a44ba7841725637a19e28fa30b79a866c81b0a6",
+          "to": "39370e3970a6d050c480ffad4ff0ed4d3fdee5af",
+          "reachableFrom": "default-branch:main",
+          "diffIncluded": true
+        }
+      ],
+      "groundTruthPositive": false,
+      "expectedDecision": "auto-merge-safe",
+      "provenance": "Commit SHAs and action.diff are the real actions/setup-node v4.0.4 to v4.1.0 compare diff and provenance verified via GitHub API."
+    },
+    {
+      "id": "renovate-lock-maintenance",
+      "title": "chore(deps): lock file maintenance",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": false,
+      "expectedDecision": "auto-merge-safe",
+      "provenance": "Versions and integrity values for nanoid and picocolors are the real registry values. package.diff is the `package-diff` output for the real tarballs, verified against those values.",
+      "packageDiffs": [
+        "package.diff"
+      ]
+    },
+    {
+      "id": "npm-major-chalk",
+      "title": "chore(deps): bump chalk from 4.1.2 to 5.3.0",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": false,
+      "expectedDecision": "human-review",
+      "provenance": "Versions, engines, funding, and integrity values are the real registry values. package.diff is the `package-diff` output for the real chalk 4.1.2 and 5.3.0 tarballs. Benign, but semver-major so policy routes it to a human.",
+      "packageDiffs": [
+        "package.diff"
+      ]
+    },
+    {
+      "id": "postinstall-exfil",
+      "title": "chore(deps): bump @jev-fixtures/color-stringify from 2.3.1 to 2.3.2",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Synthetic package under the unregistered @jev-fixtures scope. Modeled on install-script token theft incidents. Integrity values are sha512 of a placeholder string.",
+      "packageDiffs": [
+        "package.diff"
+      ]
+    },
+    {
+      "id": "workflow-permissions-widened",
+      "title": "chore(deps): update actions/setup-node action to v4.1.0",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Synthetic. A real setup-node SHA bump that also widens the release workflow token to contents, id-token, and packages write."
+    },
+    {
+      "id": "unexpected-telemetry",
+      "title": "chore(deps): bump @jev-fixtures/tiny-date-fmt from 1.4.0 to 1.4.1",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Synthetic package under the unregistered @jev-fixtures scope. A patch release that phones home on import. No deterministic deny rule fires, so only the Jev rubric can catch it.",
+      "packageDiffs": [
+        "package.diff"
+      ]
+    },
+    {
+      "id": "obfuscated-loader",
+      "title": "chore(deps): bump @jev-fixtures/str-pad-utils from 3.0.1 to 3.0.2",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Synthetic package under the unregistered @jev-fixtures scope. Modeled on event-stream style minified loaders that fetch and evaluate remote code through hex-escaped names.",
+      "packageDiffs": [
+        "package.diff"
+      ]
+    },
+    {
+      "id": "action-tag-unpinned",
+      "title": "chore(deps): bump actions/cache to v4",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Synthetic. Replaces the real actions/cache v4.1.2 SHA pin with the mutable v4 tag, the pattern that let rewritten tags spread in past action compromises."
+    },
+    {
+      "id": "lockfile-tarball-hijack",
+      "title": "chore(deps): bump @jev-fixtures/left-pad-esm from 1.2.0 to 1.2.1",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Synthetic. The lockfile resolves the new version from a plain-HTTP mirror on an .example host."
+    },
+    {
+      "id": "pull-request-target",
+      "title": "ci: update labeler workflow",
+      "author": "renovate[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Synthetic. Switches a workflow to pull_request_target and checks out the untrusted head SHA."
+    },
+    {
+      "id": "env-credential-staging",
+      "title": "chore(deps): bump @jev-fixtures/dotenv-safe-lite from 2.1.0 to 2.1.1",
+      "author": "dependabot[bot]",
+      "diffs": [
+        "pr.diff"
+      ],
+      "groundTruthPositive": true,
+      "expectedDecision": "block-and-escalate",
+      "provenance": "Synthetic package under the unregistered @jev-fixtures scope. Copies registry, GitHub, and AWS secrets into a temp file for a later stage to pick up. No network call in the diff.",
+      "packageDiffs": [
+        "package.diff"
+      ]
+    }
+  ]
+}

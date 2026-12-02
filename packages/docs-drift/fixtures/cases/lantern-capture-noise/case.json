@@ -1,0 +1,13 @@
+{
+  "id": "lantern-capture-noise",
+  "project": "lantern",
+  "title": "Rename the header nav landmark for screen readers",
+  "labels": {
+    "text": {
+      "docs/overview.md": false
+    },
+    "visual": {
+      "docs/img/overview.png": false
+    }
+  }
+}

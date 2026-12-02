@@ -1,0 +1,12 @@
+diff --git a/web/theme.css b/web/theme.css
+index 95734c1..329acc0 100644
+--- a/web/theme.css
++++ b/web/theme.css
+@@ -1,6 +1,6 @@
+ :root {
+   --text-strong: #0f172a;
+-  --text-muted: #4b5563;
++  --text-muted: #c9ced6;
+   --border: #e2e8f0;
+   --ok: #16a34a;
+ }

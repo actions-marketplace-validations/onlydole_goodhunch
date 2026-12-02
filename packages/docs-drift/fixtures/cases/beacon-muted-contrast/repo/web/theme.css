@@ -1,0 +1,11 @@
+:root {
+  --text-strong: #0f172a;
+  --text-muted: #c9ced6;
+  --border: #e2e8f0;
+  --ok: #16a34a;
+}
+
+.status-row .detail {
+  color: var(--text-muted);
+  font-size: 12px;
+}

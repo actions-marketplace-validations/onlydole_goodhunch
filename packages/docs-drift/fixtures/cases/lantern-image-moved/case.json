@@ -1,0 +1,11 @@
+{
+  "id": "lantern-image-moved",
+  "project": "lantern",
+  "title": "Move dashboard screenshots into docs/assets",
+  "labels": {
+    "text": {
+      "docs/ui.md": true,
+      "docs/index.md": false
+    }
+  }
+}

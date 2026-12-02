@@ -1,0 +1,11 @@
+{
+  "id": "tidepool-internal-refactor",
+  "project": "tidepool",
+  "title": "Rename an internal queue helper",
+  "labels": {
+    "text": {
+      "README.md": false,
+      "AGENTS.md": false
+    }
+  }
+}

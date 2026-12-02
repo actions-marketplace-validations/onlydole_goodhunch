@@ -1,0 +1,36 @@
+diff --git a/package-lock.json b/package-lock.json
+index 5d0bf6d3ba2b4ca27886916cdcdaccb821fe8f2f..332596205dc87efe32fa5cf6bbaf0cad405d1798 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,14 +9,14 @@
+       "version": "1.0.0",
+       "license": "MIT",
+       "dependencies": {
+-        "@jev-fixtures/tiny-date-fmt": "^1.4.0",
++        "@jev-fixtures/tiny-date-fmt": "^1.4.1",
+         "picocolors": "^1.1.1"
+       }
+     },
+     "node_modules/@jev-fixtures/tiny-date-fmt": {
+-      "version": "1.4.0",
+-      "resolved": "https://registry.npmjs.org/@jev-fixtures/tiny-date-fmt/-/tiny-date-fmt-1.4.0.tgz",
+-      "integrity": "sha512-na2aivCNWaaq1FZm54ytWHR7SRWdF+u3A5G5t3zftZLOZbLxJbC2xUEtCsMo4sMsSnRYNcsjbvZTFSv3huHQZQ==",
++      "version": "1.4.1",
++      "resolved": "https://registry.npmjs.org/@jev-fixtures/tiny-date-fmt/-/tiny-date-fmt-1.4.1.tgz",
++      "integrity": "sha512-tdnRpANcZVdmXZgOj8ClkmCL6Zoh6x7dYGlgFST0IbE5kTwoWR8QCnESo5Xq/0X+URXKM8Wqkzq7fwnszbADJQ==",
+       "license": "MIT"
+     },
+     "node_modules/picocolors": {
+diff --git a/package.json b/package.json
+index 052f41ade19822bdffba54d07a62dc8eda0e4ffe..9140ff56700776a57bb0c4cc9ee7bd516841d62d 100644
+--- a/package.json
++++ b/package.json
+@@ -4,7 +4,7 @@
+   "private": true,
+   "license": "MIT",
+   "dependencies": {
+-    "@jev-fixtures/tiny-date-fmt": "^1.4.0",
++    "@jev-fixtures/tiny-date-fmt": "^1.4.1",
+     "picocolors": "^1.1.1"
+   }
+ }

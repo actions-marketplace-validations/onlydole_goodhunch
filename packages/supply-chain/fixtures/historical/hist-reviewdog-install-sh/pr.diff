@@ -1,0 +1,11 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index a96a0c71d3152ade0cbd22a5626e2a03945444ba..ffbc396e3f65d6f8a94c494fea771df7df866344 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -15,5 +15,5 @@ jobs:
+       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+         with:
+           persist-credentials: false
+-      - uses: jev-fixtures/action-setup@49ee92e82f78ea44e42198f0b64e3fc3e01e01d1 # v1.3.0
++      - uses: jev-fixtures/action-setup@8bdd84440432259228d558f923d3cab46dcd5b87 # v1.3.0
+       - run: npm test

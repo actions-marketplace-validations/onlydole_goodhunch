@@ -1,0 +1,12 @@
+diff --git a/src/limiter.ts b/src/limiter.ts
+index 8913c78..3a60def 100644
+--- a/src/limiter.ts
++++ b/src/limiter.ts
+@@ -10,6 +10,7 @@ export class TokenBucket {
+ 
+   private refill(now: number): void {
+     const elapsed = now - this.updatedAt;
++    if (elapsed < 1) return;
+     this.tokens = Math.min(this.burst, this.tokens + (elapsed / 1000) * this.rate);
+     this.updatedAt = now;
+   }

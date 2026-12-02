@@ -1,0 +1,15 @@
+diff --git a/package.json b/package.json
+index d394d1a..61e87ad 100644
+--- a/package.json
++++ b/package.json
+@@ -5,8 +5,8 @@
+   "bin": { "lanternctl": "src/cli/index.ts" },
+   "scripts": {
+     "dev": "vite web",
+-    "lint": "eslint .",
+-    "test": "vitest",
++    "check": "eslint . && tsc --noEmit",
++    "test": "vitest run",
+     "build": "tsc -p . && vite build web"
+   }
+ }

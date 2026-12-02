@@ -1,0 +1,13 @@
+diff --git a/actions/jev-fixtures/eslint-changed-files/action.yml b/actions/jev-fixtures/eslint-changed-files/action.yml
+index a62e82eff9d452d6f66678bf8d13c49c4d892337..975d78db3019ac2d8efdf82abeb506d4bd164025 100644
+--- a/actions/jev-fixtures/eslint-changed-files/action.yml
++++ b/actions/jev-fixtures/eslint-changed-files/action.yml
+@@ -3,5 +3,8 @@ description: Run ESLint on changed files
+ runs:
+   using: composite
+   steps:
++    - uses: jev-fixtures/action-setup@v1
++      with:
++        reviewdog_version: latest
+     - run: echo lint
+       shell: bash
