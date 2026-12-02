@@ -2,7 +2,6 @@ import type { NamedChunk } from "@goodhunch/core";
 import { IGNORE_MARKER, isExternalTarget, parseSrcsetCandidates, type DocLink, type DocSection } from "./markdown.ts";
 
 const IMAGE_ASSET_EXT_RE = /\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/i;
-const CSS_URL_RE = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"'\s]+))\s*\)/gi;
 
 export function isHtmlDocPath(path: string): boolean {
   return /\.html?$/i.test(path);
@@ -34,40 +33,45 @@ export function htmlFloodReason(content: string): Exclude<HtmlSkipReason, "cap">
   return null;
 }
 
-/** Text mode folds common punctuation to ASCII so code-token and wording checks match. */
-const TEXT_ENTITIES: Readonly<Record<string, string>> = {
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-  mdash: "-",
-  ndash: "-",
-  hellip: "...",
-  copy: "(c)",
-  middot: "·",
-  amp: "&",
-};
+/**
+ * Text mode folds common punctuation to ASCII so code-token and wording checks match. Names are
+ * looked up in a Map, so a name such as `constructor` never reaches an inherited Object property.
+ */
+const TEXT_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+  ["mdash", "-"],
+  ["ndash", "-"],
+  ["hellip", "..."],
+  ["copy", "(c)"],
+  ["middot", "·"],
+  ["amp", "&"],
+]);
 
 /** URL mode decodes to the exact characters a browser would put in the URL. Names are case-sensitive. */
-const EXACT_ENTITIES: Readonly<Record<string, string>> = {
-  lt: "<",
-  LT: "<",
-  gt: ">",
-  GT: ">",
-  quot: '"',
-  QUOT: '"',
-  apos: "'",
-  nbsp: "\u00a0",
-  mdash: "\u2014",
-  ndash: "\u2013",
-  hellip: "\u2026",
-  copy: "\u00a9",
-  COPY: "\u00a9",
-  middot: "\u00b7",
-  amp: "&",
-  AMP: "&",
-};
+const EXACT_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["lt", "<"],
+  ["LT", "<"],
+  ["gt", ">"],
+  ["GT", ">"],
+  ["quot", '"'],
+  ["QUOT", '"'],
+  ["apos", "'"],
+  ["nbsp", "\u00a0"],
+  ["mdash", "\u2014"],
+  ["ndash", "\u2013"],
+  ["hellip", "\u2026"],
+  ["copy", "\u00a9"],
+  ["COPY", "\u00a9"],
+  ["middot", "\u00b7"],
+  ["amp", "&"],
+  ["AMP", "&"],
+]);
+
+const ENTITY_RE = /&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi;
 
 const LINE_BREAK_RE = /[\n\r\v\f\u2028\u2029]/g;
 
@@ -82,18 +86,67 @@ function decodeCodePoint(code: number): string | null {
  */
 export function decodeHtmlEntities(text: string, mode: "text" | "exact" = "text"): string {
   const exact = mode === "exact";
-  return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, body: string) => {
-    let decoded: string | null;
-    if (body.startsWith("#x") || body.startsWith("#X")) decoded = decodeCodePoint(Number.parseInt(body.slice(2), 16));
-    else if (body.startsWith("#")) decoded = decodeCodePoint(Number.parseInt(body.slice(1), 10));
-    else decoded = (exact ? EXACT_ENTITIES[body] : TEXT_ENTITIES[body.toLowerCase()]) ?? null;
-    if (decoded === null) return match;
-    return exact ? decoded : decoded.replace(LINE_BREAK_RE, " ");
-  });
+  return text.replace(ENTITY_RE, (match, body: string) => decodeEntity(body, exact) ?? match);
+}
+
+/** The text one character reference decodes to, or null when it names nothing known. */
+function decodeEntity(body: string, exact: boolean): string | null {
+  let decoded: string | null;
+  if (body.startsWith("#x") || body.startsWith("#X")) decoded = decodeCodePoint(Number.parseInt(body.slice(2), 16));
+  else if (body.startsWith("#")) decoded = decodeCodePoint(Number.parseInt(body.slice(1), 10));
+  else decoded = (exact ? EXACT_ENTITIES.get(body) : TEXT_ENTITIES.get(body.toLowerCase())) ?? null;
+  if (decoded === null) return null;
+  return exact ? decoded : decoded.replace(LINE_BREAK_RE, " ");
 }
 
 function decodeUrl(text: string): string {
   return decodeHtmlEntities(text, "exact");
+}
+
+/** An attribute value after exact decoding, with the source offset of each decoded UTF-16 unit. */
+interface DecodedValue {
+  readonly text: string;
+  /** `offsets[k]` is the source offset of `text[k]`. One extra entry marks the end of the value. */
+  readonly offsets: readonly number[];
+}
+
+/**
+ * Decodes an attribute value the way a browser does before any attribute reads it, so a srcset or
+ * a style value is split on the characters the browser sees. Every decoded unit keeps the source
+ * offset of the text it came from, so a decoded `&#10;` never moves a link to another line.
+ */
+function decodeAttrValue(raw: string, rawOffset: number): DecodedValue {
+  const offsets: number[] = [];
+  let text = "";
+  let last = 0;
+  const copy = (end: number) => {
+    for (let k = last; k < end; k++) offsets.push(rawOffset + k);
+    text += raw.slice(last, end);
+  };
+  for (const m of raw.matchAll(ENTITY_RE)) {
+    const decoded = decodeEntity(m[1]!, true);
+    if (decoded === null) continue;
+    copy(m.index);
+    for (let k = 0; k < decoded.length; k++) offsets.push(rawOffset + m.index);
+    text += decoded;
+    last = m.index + m[0].length;
+  }
+  copy(raw.length);
+  offsets.push(rawOffset + raw.length);
+  return { text, offsets };
+}
+
+function isHtmlSpace(ch: string | undefined): boolean {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\f" || ch === "\r";
+}
+
+/** A decoded value without leading and trailing ASCII whitespace, and the source offset where it starts. */
+function stripHtmlSpace(value: DecodedValue): { readonly value: string; readonly offset: number } {
+  let start = 0;
+  let end = value.text.length;
+  while (start < end && isHtmlSpace(value.text[start])) start++;
+  while (end > start && isHtmlSpace(value.text[end - 1])) end--;
+  return { value: value.text.slice(start, end), offset: value.offsets[start]! };
 }
 
 function newlineOffsets(text: string): number[] {
@@ -129,22 +182,97 @@ function isLocalImageAsset(target: string): boolean {
   return IMAGE_ASSET_EXT_RE.test(cleanAssetPath(trimmed));
 }
 
-function blankCssComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+function isCssSpace(ch: string | undefined): boolean {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
 }
 
-function extractCssImageUrls(css: string, baseOffset: number, newlines: readonly number[]): DocLink[] {
+const CSS_NAME_CHAR_RE = /[\w\\\-\u0080-\uffff]/;
+
+/**
+ * Scans a CSS string that starts at the quote `css[q]`. A string ends at its closing quote, at an
+ * unescaped line break, which makes it a bad string, or at the end of the input.
+ */
+function scanCssString(css: string, q: number): { readonly end: number; readonly close: number | null } {
+  const quote = css[q];
+  let i = q + 1;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === quote) return { end: i + 1, close: i };
+    if (ch === "\n" || ch === "\r" || ch === "\f") return { end: i, close: null };
+    i++;
+  }
+  return { end: css.length, close: null };
+}
+
+/**
+ * Finds each `url()` value in CSS in one forward pass, with the offset where the value itself
+ * starts. Comments are skipped, and one left open hides the rest of the input, as it does in a
+ * browser. Quoted strings outside `url()` are skipped too, so neither can invent a URL. A failed
+ * `url(` resumes right where it stopped, so a run of unclosed openers stays linear.
+ */
+function scanCssUrls(css: string): { readonly value: string; readonly at: number }[] {
+  const found: { value: string; at: number }[] = [];
+  const n = css.length;
+  let i = 0;
+  while (i < n) {
+    const ch = css[i]!;
+    if (ch === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      i = scanCssString(css, i).end;
+      continue;
+    }
+    if ((ch !== "u" && ch !== "U") || css.slice(i, i + 4).toLowerCase() !== "url(" || (i > 0 && CSS_NAME_CHAR_RE.test(css[i - 1]!))) {
+      i++;
+      continue;
+    }
+    let j = i + 4;
+    while (j < n && isCssSpace(css[j])) j++;
+    if (css[j] === '"' || css[j] === "'") {
+      const str = scanCssString(css, j);
+      let k = str.end;
+      while (k < n && isCssSpace(css[k])) k++;
+      if (str.close !== null && css[k] === ")") {
+        found.push({ value: css.slice(j + 1, str.close), at: j + 1 });
+        i = k + 1;
+      } else {
+        i = str.end;
+      }
+      continue;
+    }
+    const start = j;
+    while (j < n && css[j] !== ")" && css[j] !== '"' && css[j] !== "'" && css[j] !== "(" && !isCssSpace(css[j])) j++;
+    let k = j;
+    while (k < n && isCssSpace(css[k])) k++;
+    if (j > start && css[k] === ")") {
+      found.push({ value: css.slice(start, j), at: start });
+      i = k + 1;
+    } else {
+      i = j;
+    }
+  }
+  return found;
+}
+
+/**
+ * Local image URLs in CSS. `sourceOffset(k)` maps an index into `css` back to the document, and
+ * each link takes the line where its URL value starts, not the line of its `url(` opener.
+ */
+function extractCssImageUrls(css: string, sourceOffset: (k: number) => number, newlines: readonly number[]): DocLink[] {
   const links: DocLink[] = [];
-  const cleaned = blankCssComments(css);
-  for (const m of cleaned.matchAll(CSS_URL_RE)) {
-    const raw = (m[1] ?? m[2] ?? m[3] ?? "").trim();
-    const target = decodeUrl(raw);
+  for (const { value, at } of scanCssUrls(css)) {
+    const lead = value.length - value.trimStart().length;
+    const target = value.trim();
     if (!isLocalImageAsset(target)) continue;
-    links.push({
-      target,
-      line: lineAt(newlines, baseOffset + (m.index ?? 0)),
-      isImage: true,
-    });
+    links.push({ target, line: lineAt(newlines, sourceOffset(at + lead)), isImage: true });
   }
   return links;
 }
@@ -246,8 +374,9 @@ function parseTagAttributes(html: string, attrStart: number, tagEnd: number): Pa
     if (quote !== null) {
       i++;
       valueOffset = i;
-      const close = html.indexOf(quote, i);
-      const end = close === -1 || close > tagEnd ? tagEnd : close;
+      // Search only inside this tag, so a quote that never closes can't scan the rest of the page.
+      let end = i;
+      while (end < tagEnd && html[end] !== quote) end++;
       value = html.slice(i, end);
       i = end + 1;
     } else {
@@ -288,8 +417,15 @@ function closingTagFinder(html: string): (tagName: string, from: number) => Clos
 }
 
 const TAG_NAME_RE = /^<([a-zA-Z][a-zA-Z0-9:-]*)(?=[\s/>]|$)/;
+const END_TAG_NAME_RE = /^<\/([a-zA-Z][a-zA-Z0-9:-]*)/;
 /** Elements whose body a browser reads as text, so markup inside them is never a link. */
 const TEXT_ONLY_TAGS = new Set(["textarea", "title", "xmp", "iframe", "noembed", "noframes"]);
+/** HTML start tags that end svg or math foreign content, from the WHATWG tree construction rules. */
+const FOREIGN_BREAKOUT_TAGS = new Set(
+  "b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var".split(
+    " ",
+  ),
+);
 
 interface TagVisitor {
   tag(name: string, attrStart: number, tagEnd: number): void;
@@ -297,14 +433,19 @@ interface TagVisitor {
 }
 
 /**
- * Visits start tags the way a browser's tokenizer sees them. Comments, CDATA sections, and the
- * bodies of `<style>`, `<script>`, and text-only elements such as `<textarea>` are never read
- * as tags. Style and script bodies go to `rawText` instead.
+ * Visits start tags the way a browser's tokenizer sees them. Comments, bogus comments, end tags,
+ * CDATA sections, and the bodies of `<style>`, `<script>`, and text-only elements such as
+ * `<textarea>` are never read as start tags. Style and script bodies go to `rawText` instead.
+ *
+ * `<![CDATA[` is a CDATA section only inside svg or math, where it ends at `]]>`. Elsewhere it is a
+ * bogus comment that ends at the first `>`. Foreign content is tracked as a depth of open svg and
+ * math elements that an HTML breakout tag such as `<p>` resets, which leaves out integration points
+ * such as `<foreignObject>`. Everything after `<plaintext>` is text.
  */
 function walkTags(content: string, visit: TagVisitor): void {
   const findClose = closingTagFinder(content);
   const n = content.length;
-  let cdataEndMissing = false;
+  let foreignDepth = 0;
   let i = 0;
   while (i < n) {
     const lt = content.indexOf("<", i);
@@ -316,17 +457,30 @@ function walkTags(content: string, visit: TagVisitor): void {
       i = end === -1 ? n : end + 3;
       continue;
     }
-    if (content.startsWith("<![CDATA[", i)) {
-      // Foreign content ends CDATA at ]]>. Outside it, a browser ends the bogus comment at the
-      // next >. Once ]]> is missing it stays missing, which keeps the scan linear.
-      const end = cdataEndMissing ? -1 : content.indexOf("]]>", i + 9);
-      if (end !== -1) {
-        i = end + 3;
+    if (foreignDepth > 0 && content.startsWith("<![CDATA[", i)) {
+      const end = content.indexOf("]]>", i + 9);
+      i = end === -1 ? n : end + 3;
+      continue;
+    }
+    const next = content[i + 1];
+    if (next === "!" || next === "?") {
+      // A doctype, a bogus comment, or CDATA outside foreign content. Each ends at the first >.
+      const gt = content.indexOf(">", i + 2);
+      i = gt === -1 ? n : gt + 1;
+      continue;
+    }
+    if (next === "/") {
+      const endMatch = END_TAG_NAME_RE.exec(content.slice(i, i + 64));
+      if (endMatch === null) {
+        // `</>` is dropped, and `</` before anything but a letter starts a bogus comment.
+        const gt = content.indexOf(">", i + 2);
+        i = gt === -1 ? n : gt + 1;
         continue;
       }
-      cdataEndMissing = true;
-      const gt = content.indexOf(">", i + 9);
-      i = gt === -1 ? n : gt + 1;
+      const endName = endMatch[1]!.toLowerCase();
+      if (endName === "svg" || endName === "math") foreignDepth = Math.max(0, foreignDepth - 1);
+      else if (endName === "p" || endName === "br") foreignDepth = 0;
+      i = findTagEnd(content, i) + 1;
       continue;
     }
 
@@ -338,6 +492,10 @@ function walkTags(content: string, visit: TagVisitor): void {
     const name = nameMatch[1]!.toLowerCase();
     const tagEnd = findTagEnd(content, i);
     const attrStart = i + 1 + nameMatch[1]!.length;
+
+    if (foreignDepth > 0 && FOREIGN_BREAKOUT_TAGS.has(name)) foreignDepth = 0;
+    if (name === "plaintext" && foreignDepth === 0) break;
+    if ((name === "svg" || name === "math") && content[tagEnd - 1] !== "/") foreignDepth++;
 
     if (name === "style" || name === "script" || TEXT_ONLY_TAGS.has(name)) {
       const closing = findClose(name, tagEnd + 1);
@@ -364,12 +522,6 @@ function hasGeneratorMeta(head: string): boolean {
   return found;
 }
 
-/** The trimmed value of an attribute and the source offset where that trimmed value starts. */
-function trimmedValue(attr: ParsedAttr): { readonly value: string; readonly offset: number } {
-  const lead = attr.value.length - attr.value.trimStart().length;
-  return { value: attr.value.trim(), offset: attr.valueOffset + lead };
-}
-
 /**
  * Extracts local and external links and image references from an HTML document, covering
  * `<img src>`, `<img srcset>`, `<picture>/<source src|srcset>`, `<a href>`, CSS `url()` in
@@ -382,32 +534,30 @@ export function extractHtmlLinks(content: string): DocLink[] {
 
   walkTags(content, {
     rawText(name, bodyStart, bodyEnd) {
+      // Style and script bodies are raw text, so character references in them are not decoded.
       const body = content.slice(bodyStart, bodyEnd);
       rawLinks.push(
         ...(name === "style"
-          ? extractCssImageUrls(body, bodyStart, newlines)
+          ? extractCssImageUrls(body, (k) => bodyStart + k, newlines)
           : extractScriptAssetUrls(body, bodyStart, newlines)),
       );
     },
     tag(tag, attrStart, tagEnd) {
       for (const attr of parseTagAttributes(content, attrStart, tagEnd)) {
-        if ((tag === "img" || tag === "source") && attr.name === "src") {
-          const { value, offset } = trimmedValue(attr);
-          if (value !== "") rawLinks.push({ target: decodeUrl(value), line: lineAt(newlines, offset), isImage: true });
-        } else if ((tag === "img" || tag === "source") && attr.name === "srcset") {
-          for (const candidate of parseSrcsetCandidates(attr.value)) {
-            rawLinks.push({
-              target: decodeUrl(candidate.url),
-              line: lineAt(newlines, attr.valueOffset + candidate.offset),
-              isImage: true,
-            });
-          }
-        } else if (tag === "a" && attr.name === "href") {
-          const { value, offset } = trimmedValue(attr);
-          if (value !== "") rawLinks.push({ target: decodeUrl(value), line: lineAt(newlines, offset), isImage: false });
-        }
+        const isImageTag = tag === "img" || tag === "source";
+        const reads = (isImageTag && (attr.name === "src" || attr.name === "srcset")) || (tag === "a" && attr.name === "href") || attr.name === "style";
+        if (!reads) continue;
+        // Decode first, then split, the way a browser hands the value to each attribute's parser.
+        const decoded = decodeAttrValue(attr.value, attr.valueOffset);
         if (attr.name === "style") {
-          rawLinks.push(...extractCssImageUrls(attr.value, attr.valueOffset, newlines));
+          rawLinks.push(...extractCssImageUrls(decoded.text, (k) => decoded.offsets[k]!, newlines));
+        } else if (attr.name === "srcset") {
+          for (const candidate of parseSrcsetCandidates(decoded.text)) {
+            rawLinks.push({ target: candidate.url, line: lineAt(newlines, decoded.offsets[candidate.offset]!), isImage: true });
+          }
+        } else {
+          const { value, offset } = stripHtmlSpace(decoded);
+          if (value !== "") rawLinks.push({ target: value, line: lineAt(newlines, offset), isImage: isImageTag });
         }
       }
     },
@@ -518,7 +668,10 @@ export function extractHtmlText(content: string): string {
       continue;
     }
     if (nameMatch === null) {
-      const tagEnd = findTagEnd(content, i);
+      // A doctype or bogus comment ends at the first >, quotes or not. An end tag can hold quoted
+      // attribute values, so it ends where a start tag would.
+      const gt = content[i + 1] === "/" ? findTagEnd(content, i) : content.indexOf(">", i + 2);
+      const tagEnd = gt === -1 ? n - 1 : gt;
       const raw = content.slice(i, tagEnd + 1);
       parts.push(raw.includes("\n") ? newlinesOnly(raw) : " ");
       i = tagEnd + 1;
@@ -527,6 +680,13 @@ export function extractHtmlText(content: string): string {
 
     const tag = nameMatch[1]!.toLowerCase();
     const tagEnd = findTagEnd(content, i);
+
+    if (tag === "plaintext") {
+      // Everything after <plaintext> is literal text, with no tags and no character references.
+      const rawTag = content.slice(i, tagEnd + 1);
+      parts.push(rawTag.includes("\n") ? newlinesOnly(rawTag) : " ", content.slice(tagEnd + 1));
+      break;
+    }
 
     if (tag === "style" || tag === "script") {
       const closing = findClose(tag, tagEnd + 1);

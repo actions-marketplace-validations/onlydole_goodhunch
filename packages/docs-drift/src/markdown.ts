@@ -184,15 +184,18 @@ export function parseSrcset(value: string): string[] {
   return parseSrcsetCandidates(value).map((c) => c.url);
 }
 
-/** Each srcset URL with its offset into `value`, so HTML callers can keep per-URL line numbers. */
+/**
+ * Each srcset URL with its offset into `value`, so HTML callers can keep per-URL line numbers.
+ * Candidates split on ASCII whitespace only, as the HTML spec says, so a no-break space stays in a URL.
+ */
 export function parseSrcsetCandidates(value: string): { readonly url: string; readonly offset: number }[] {
   const candidates: { url: string; offset: number }[] = [];
   let i = 0;
   while (i < value.length) {
-    while (i < value.length && /[\s,]/.test(value[i]!)) i++;
+    while (i < value.length && /[\t\n\f\r ,]/.test(value[i]!)) i++;
     if (i >= value.length) break;
     const start = i;
-    while (i < value.length && !/\s/.test(value[i]!)) i++;
+    while (i < value.length && !/[\t\n\f\r ]/.test(value[i]!)) i++;
     let url = value.slice(start, i);
     let ended = false;
     if (url.endsWith(",")) {
