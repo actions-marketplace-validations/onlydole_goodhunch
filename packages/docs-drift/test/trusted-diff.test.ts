@@ -235,7 +235,7 @@ describe("trusted docs-drift diff helper", () => {
     }
   });
 
-  test("without an event base, the action trusts HEAD^1 only on a merge commit", () => {
+  test("without an event base, the action never trusts HEAD^1, even on a merge commit", () => {
     const root = mkdtempSync(join(tmpdir(), "docs-drift-parity-merge-"));
     try {
       const { git } = parityRepo(root);
@@ -246,12 +246,27 @@ describe("trusted docs-drift diff helper", () => {
       expect(head.report?.assetParity).toEqual({ status: "skipped", reason: "unverified-base" });
       expect(head.stdout).toContain("No trusted base commit to read the asset-parity manifest from");
 
-      // The merge commit actions/checkout makes on pull_request, where HEAD^1 is the base.
+      // A PR author can make HEAD a merge commit too, by merging the base into the PR branch.
+      // HEAD^1 is then the PR commit that dropped the rule, so a merge commit proves nothing.
+      git("checkout", "-q", "main");
+      writeFileSync(join(root, "README.md"), "# Shots\n\nMore.\n");
+      git("commit", "-qam", "unrelated change on main");
+      git("checkout", "-q", "pr");
+      git("merge", "-q", "--no-ff", "-m", "merge main into pr", "main");
+      expect(git("rev-list", "--parents", "-n", "1", "HEAD").split(" ").length).toBe(3);
+      const authorMerge = runAction(root, { BASE: "HEAD^1" });
+      expect(authorMerge.status).toBe(0);
+      expect(authorMerge.report?.assetParity).toEqual({ status: "skipped", reason: "unverified-base" });
+
+      // Even the merge commit actions/checkout makes is only trusted through the event's base SHA.
       git("checkout", "-q", "main");
       git("merge", "-q", "--no-ff", "-m", "merge pr", "pr");
       const merged = runAction(root, { BASE: "HEAD^1" });
-      expect(merged.status).toBe(1);
-      expect(merged.kinds).toContain("stale-copied-asset:docs/index.html");
+      expect(merged.status).toBe(0);
+      expect(merged.report?.assetParity).toEqual({ status: "skipped", reason: "unverified-base" });
+      const withEvent = runAction(root, { BASE: "HEAD^1", EVENT_BASE_SHA: git("rev-parse", "HEAD^1") });
+      expect(withEvent.status).toBe(1);
+      expect(withEvent.kinds).toContain("stale-copied-asset:docs/index.html");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
