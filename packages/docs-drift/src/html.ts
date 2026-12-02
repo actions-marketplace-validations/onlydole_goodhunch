@@ -1,4 +1,5 @@
 import type { NamedChunk } from "@goodhunch/core";
+import { NAMED_CHARACTER_REFERENCES } from "./html-entities.ts";
 import { atxHeading, IGNORE_MARKER, isExternalTarget, parseSrcsetCandidates, type DocLink, type DocSection } from "./markdown.ts";
 
 const IMAGE_ASSET_EXT_RE = /\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/i;
@@ -34,76 +35,89 @@ export function htmlFloodReason(content: string): Exclude<HtmlSkipReason, "cap">
 }
 
 /**
- * Text mode folds common punctuation to ASCII so code-token and wording checks match. Names are
- * looked up in a Map, so a name such as `constructor` never reaches an inherited Object property.
+ * Text mode folds a few named references to ASCII so code-token and wording checks match. It folds
+ * only what a named reference produced, never the same character typed literally.
  */
-const TEXT_ENTITIES: ReadonlyMap<string, string> = new Map([
-  ["lt", "<"],
-  ["gt", ">"],
-  ["quot", '"'],
-  ["apos", "'"],
-  ["nbsp", " "],
-  ["mdash", "-"],
-  ["ndash", "-"],
-  ["hellip", "..."],
-  ["copy", "(c)"],
-  ["middot", "·"],
-  ["amp", "&"],
+const TEXT_FOLDS: ReadonlyMap<string, string> = new Map([
+  ["\u00a0", " "],
+  ["\u2014", "-"],
+  ["\u2013", "-"],
+  ["\u2026", "..."],
+  ["\u00a9", "(c)"],
 ]);
 
-/** URL mode decodes to the exact characters a browser would put in the URL. Names are case-sensitive. */
-const EXACT_ENTITIES: ReadonlyMap<string, string> = new Map([
-  ["lt", "<"],
-  ["LT", "<"],
-  ["gt", ">"],
-  ["GT", ">"],
-  ["quot", '"'],
-  ["QUOT", '"'],
-  ["apos", "'"],
-  ["nbsp", "\u00a0"],
-  ["mdash", "\u2014"],
-  ["ndash", "\u2013"],
-  ["hellip", "\u2026"],
-  ["copy", "\u00a9"],
-  ["COPY", "\u00a9"],
-  ["middot", "\u00b7"],
-  ["amp", "&"],
-  ["AMP", "&"],
+/** What the spec decodes numeric references in 0x80 to 0x9F to, from Windows-1252. */
+const C1_REPLACEMENTS: ReadonlyMap<number, number> = new Map([
+  [0x80, 0x20ac], [0x82, 0x201a], [0x83, 0x0192], [0x84, 0x201e], [0x85, 0x2026], [0x86, 0x2020], [0x87, 0x2021],
+  [0x88, 0x02c6], [0x89, 0x2030], [0x8a, 0x0160], [0x8b, 0x2039], [0x8c, 0x0152], [0x8e, 0x017d], [0x91, 0x2018],
+  [0x92, 0x2019], [0x93, 0x201c], [0x94, 0x201d], [0x95, 0x2022], [0x96, 0x2013], [0x97, 0x2014], [0x98, 0x02dc],
+  [0x99, 0x2122], [0x9a, 0x0161], [0x9b, 0x203a], [0x9c, 0x0153], [0x9e, 0x017e], [0x9f, 0x0178],
 ]);
 
-const ENTITY_RE = /&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi;
+/** The longest name in the table, `CounterClockwiseContourIntegral;`, is 32 characters. */
+const MAX_REFERENCE_NAME = 32;
 
 const LINE_BREAK_RE = /[\n\r\v\f\u2028\u2029]/g;
 
-function decodeCodePoint(code: number): string | null {
-  return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : null;
+function isAsciiAlphanumeric(ch: string | undefined): boolean {
+  return ch !== undefined && /[A-Za-z0-9]/.test(ch);
+}
+
+/** Where a reference sits. In an attribute, a legacy name without `;` before `=` or a letter stays literal. */
+type ReferenceContext = "text" | "attribute";
+
+interface CharacterReference {
+  /** Source length from the `&` through the last character the reference consumed. */
+  readonly length: number;
+  readonly value: string;
+  readonly named: boolean;
+}
+
+/** The numeric reference at `amp`, decoded as the spec says, or null when no digits follow. */
+function numericReference(text: string, amp: number): CharacterReference | null {
+  const hex = text[amp + 2] === "x" || text[amp + 2] === "X";
+  const digitsStart = amp + (hex ? 3 : 2);
+  const digit = hex ? /[0-9A-Fa-f]/ : /[0-9]/;
+  let i = digitsStart;
+  let code = 0;
+  while (i < text.length && digit.test(text[i]!)) {
+    // Past 0x10FFFF the value only has to stay out of range, so it stops growing there.
+    if (code <= 0x10ffff) code = code * (hex ? 16 : 10) + Number.parseInt(text[i]!, 16);
+    i++;
+  }
+  if (i === digitsStart) return null;
+  if (text[i] === ";") i++;
+  if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) code = 0xfffd;
+  else code = C1_REPLACEMENTS.get(code) ?? code;
+  return { length: i - amp, value: String.fromCodePoint(code), named: false };
 }
 
 /**
- * Decodes character references. The default text mode folds dashes, ellipses, and spaces to
- * ASCII and turns any decoded line break into a space, so `&#10;` can't add a line and shift
- * every line number after it. `exact` mode decodes to the real characters for URLs.
+ * The named reference at `amp`, matched the way the spec's tokenizer does. The longest name in the
+ * table wins, and a legacy name without `;` stays literal in an attribute when `=` or an ASCII letter
+ * or digit follows it.
  */
-export function decodeHtmlEntities(text: string, mode: "text" | "exact" = "text"): string {
-  const exact = mode === "exact";
-  return text.replace(ENTITY_RE, (match, body: string) => decodeEntity(body, exact) ?? match);
+function namedReference(text: string, amp: number, context: ReferenceContext): CharacterReference | null {
+  let run = amp + 1;
+  while (run < text.length && run - amp <= MAX_REFERENCE_NAME && isAsciiAlphanumeric(text[run])) run++;
+  if (text[run] === ";") {
+    const value = NAMED_CHARACTER_REFERENCES.get(text.slice(amp + 1, run + 1));
+    if (value !== undefined) return { length: run + 1 - amp, value, named: true };
+  }
+  for (let end = run; end > amp + 1; end--) {
+    const value = NAMED_CHARACTER_REFERENCES.get(text.slice(amp + 1, end));
+    if (value === undefined) continue;
+    if (context === "attribute" && (text[end] === "=" || isAsciiAlphanumeric(text[end]))) return null;
+    return { length: end - amp, value, named: true };
+  }
+  return null;
 }
 
-/** The text one character reference decodes to, or null when it names nothing known. */
-function decodeEntity(body: string, exact: boolean): string | null {
-  let decoded: string | null;
-  if (body.startsWith("#x") || body.startsWith("#X")) decoded = decodeCodePoint(Number.parseInt(body.slice(2), 16));
-  else if (body.startsWith("#")) decoded = decodeCodePoint(Number.parseInt(body.slice(1), 10));
-  else decoded = (exact ? EXACT_ENTITIES.get(body) : TEXT_ENTITIES.get(body.toLowerCase())) ?? null;
-  if (decoded === null) return null;
-  return exact ? decoded : decoded.replace(LINE_BREAK_RE, " ");
+function characterReference(text: string, amp: number, context: ReferenceContext): CharacterReference | null {
+  return text[amp + 1] === "#" ? numericReference(text, amp) : namedReference(text, amp, context);
 }
 
-function decodeUrl(text: string): string {
-  return decodeHtmlEntities(text, "exact");
-}
-
-/** An attribute value after exact decoding, with the source offset of each decoded UTF-16 unit. */
+/** A decoded value, with the source offset of each decoded UTF-16 unit. */
 interface DecodedValue {
   readonly text: string;
   /** `offsets[k]` is the source offset of `text[k]`. One extra entry marks the end of the value. */
@@ -111,29 +125,62 @@ interface DecodedValue {
 }
 
 /**
- * Decodes an attribute value the way a browser does before any attribute reads it, so a srcset or
- * a style value is split on the characters the browser sees. Every decoded unit keeps the source
- * offset of the text it came from, so a decoded `&#10;` never moves a link to another line.
+ * Decodes every character reference in `raw` in one forward pass. Each decoded unit keeps the source
+ * offset of the reference it came from, so a decoded `&#10;` never moves a link to another line.
+ * `fold` applies the text-mode ASCII folds to named references.
  */
-function decodeAttrValue(raw: string, rawOffset: number): DecodedValue {
+function decodeReferences(raw: string, rawOffset: number, context: ReferenceContext, fold: boolean): DecodedValue {
   const offsets: number[] = [];
   let text = "";
   let last = 0;
-  const copy = (end: number) => {
-    for (let k = last; k < end; k++) offsets.push(rawOffset + k);
-    text += raw.slice(last, end);
-  };
-  for (const m of raw.matchAll(ENTITY_RE)) {
-    const decoded = decodeEntity(m[1]!, true);
-    if (decoded === null) continue;
-    copy(m.index);
-    for (let k = 0; k < decoded.length; k++) offsets.push(rawOffset + m.index);
-    text += decoded;
-    last = m.index + m[0].length;
+  for (let amp = raw.indexOf("&"); amp !== -1; amp = raw.indexOf("&", amp + 1)) {
+    const ref = characterReference(raw, amp, context);
+    if (ref === null) continue;
+    for (let k = last; k < amp; k++) offsets.push(rawOffset + k);
+    text += raw.slice(last, amp);
+    const value = fold && ref.named ? (TEXT_FOLDS.get(ref.value) ?? ref.value) : ref.value;
+    for (let k = 0; k < value.length; k++) offsets.push(rawOffset + amp);
+    text += value;
+    last = amp + ref.length;
+    amp = last - 1;
   }
-  copy(raw.length);
+  for (let k = last; k < raw.length; k++) offsets.push(rawOffset + k);
+  text += raw.slice(last);
   offsets.push(rawOffset + raw.length);
   return { text, offsets };
+}
+
+/**
+ * Decodes character references with the full WHATWG table. The default text mode reads `text` as
+ * element text, folds dashes, ellipses, and spaces to ASCII, and turns any decoded line break into a
+ * space, so `&#10;` can't add a line and shift every line number after it. `exact` mode reads `text`
+ * as an attribute value and decodes to the real characters, for URLs.
+ */
+export function decodeHtmlEntities(text: string, mode: "text" | "exact" = "text"): string {
+  if (mode === "exact") return decodeReferences(text, 0, "attribute", false).text;
+  let out = "";
+  let last = 0;
+  for (let amp = text.indexOf("&"); amp !== -1; amp = text.indexOf("&", amp + 1)) {
+    const ref = characterReference(text, amp, "text");
+    if (ref === null) continue;
+    const value = ref.named ? (TEXT_FOLDS.get(ref.value) ?? ref.value) : ref.value;
+    out += text.slice(last, amp) + value.replace(LINE_BREAK_RE, " ");
+    last = amp + ref.length;
+    amp = last - 1;
+  }
+  return out + text.slice(last);
+}
+
+function decodeUrl(text: string): string {
+  return decodeHtmlEntities(text, "exact");
+}
+
+/**
+ * Decodes an attribute value the way a browser does before any attribute reads it, so a srcset or
+ * a style value is split on the characters the browser sees.
+ */
+function decodeAttrValue(raw: string, rawOffset: number): DecodedValue {
+  return decodeReferences(raw, rawOffset, "attribute", false);
 }
 
 function isHtmlSpace(ch: string | undefined): boolean {
