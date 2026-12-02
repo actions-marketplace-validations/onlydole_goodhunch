@@ -41,7 +41,10 @@ export type ScreenFact =
   | { readonly kind: "renamed"; readonly from: string; readonly to: string }
   /** A banner whose text contains `name` now sits above the page header. */
   | { readonly kind: "banner"; readonly name: string; readonly text: string }
-  /** The button with this label is now clipped with overflow:hidden and text-overflow:clip. */
+  /**
+   * The button with this label is now clipped. Its fixed width, less padding, is narrower than the
+   * label can be, and it hides overflow on one line without an ellipsis.
+   */
   | { readonly kind: "clipped"; readonly label: string }
   /** Text inside `selector` now uses a color with under 1.5:1 contrast against the page. */
   | { readonly kind: "faded"; readonly name: string; readonly selector: string; readonly text: string }
@@ -146,6 +149,8 @@ interface CaptureCase {
   readonly before: string;
   readonly after: string;
   readonly pageBackground: string;
+  /** The capture script source, which holds the stylesheet every case renders with. */
+  readonly stylesheet: string;
 }
 
 function decodeCaptureHtml(html: string): string {
@@ -169,7 +174,12 @@ function readCaptureCase(root: string, caseId: string): CaptureCase {
   const block = source.slice(start, end === -1 ? undefined : end);
   const pageBackground = source.match(/\bbody \{[^}]*?background: (#[0-9a-f]{6});/i)?.[1];
   if (pageBackground === undefined) throw new Error(`${CAPTURE_SCRIPT} no longer sets a body background`);
-  return { before: templateAfter(block, "beforeHtml:", caseId), after: templateAfter(block, "afterHtml:", caseId), pageBackground };
+  return {
+    before: templateAfter(block, "beforeHtml:", caseId),
+    after: templateAfter(block, "afterHtml:", caseId),
+    pageBackground,
+    stylesheet: source,
+  };
 }
 
 function relativeLuminance(hex: string): number {
@@ -185,6 +195,60 @@ function relativeLuminance(hex: string): number {
 export function contrastRatio(a: string, b: string): number {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
+}
+
+/** CSS declarations from `name: value;` text, lowercased, where a later declaration wins. */
+function declarations(css: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const part of css.split(";")) {
+    const at = part.indexOf(":");
+    if (at !== -1) out.set(part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim().toLowerCase());
+  }
+  return out;
+}
+
+function pixels(value: string | undefined): number | null {
+  const m = value === undefined ? null : /^(\d+(?:\.\d+)?)px$/.exec(value);
+  return m === null ? null : Number(m[1]);
+}
+
+/**
+ * The narrowest a label can render, as a floor on average glyph width. Proportional sans-serif
+ * text averages about 0.5em per letter and 0.25em per space, so 0.4em and 0.2em stay below any
+ * real rendering, and a label wider than this floor is wider than its box.
+ */
+function minLabelWidth(label: string, fontSize: number): number {
+  const spaces = label.split(" ").length - 1;
+  return ((label.length - spaces) * 0.4 + spaces * 0.2) * fontSize;
+}
+
+/**
+ * Why the after HTML doesn't clip the button labeled `label`, or null when it does. The button's
+ * class rule and inline style must give a fixed pixel width, no min-width above it, hidden overflow,
+ * no wrapping, and no ellipsis, and its content box must be narrower than the label can render.
+ */
+function clipFailure(capture: CaptureCase, label: string): string | null {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const button = new RegExp(`<button class="([\\w-]+)"(?: style="([^"]*)")?>${escaped}</button>`).exec(capture.after);
+  if (button === null) return "no button with that label";
+  const rule = new RegExp(`\\.${button[1]}\\s*\\{([^}]*)\\}`).exec(capture.stylesheet)?.[1] ?? "";
+  const css = new Map([...declarations(rule), ...declarations(button[2] ?? "")]);
+  const width = pixels(css.get("width"));
+  if (width === null) return "no fixed pixel width";
+  const minWidth = css.get("min-width");
+  if (minWidth !== undefined && !((pixels(minWidth) ?? Infinity) <= width)) return `min-width ${minWidth} can widen it`;
+  if (!["hidden", "clip"].includes(css.get("overflow-x") ?? css.get("overflow") ?? "visible")) return "overflow is visible";
+  if (css.get("white-space") !== "nowrap") return "the label can wrap";
+  if ((css.get("text-overflow") ?? "clip") !== "clip") return "the label ends in an ellipsis";
+  const fontSize = pixels(css.get("font-size"));
+  if (fontSize === null) return "no pixel font size";
+  const padding = (css.get("padding") ?? "0px").split(/\s+/).map((v) => pixels(v) ?? 0);
+  const left = pixels(css.get("padding-left")) ?? padding[padding.length === 4 ? 3 : 1] ?? padding[0]!;
+  const right = pixels(css.get("padding-right")) ?? padding[1] ?? padding[0]!;
+  const borderBox = (css.get("box-sizing") ?? (/\*\s*\{[^}]*box-sizing:\s*border-box/.test(capture.stylesheet) ? "border-box" : "content-box")) === "border-box";
+  const contentWidth = borderBox ? width - left - right : width;
+  if (minLabelWidth(label, fontSize) <= contentWidth) return `a ${contentWidth}px content box fits the label`;
+  return null;
 }
 
 /** The source line holding `>text<`, joined with the line before it, or undefined. */
@@ -213,11 +277,10 @@ function checkFact(screenId: string, capture: CaptureCase, fact: ScreenFact): vo
       return;
     }
     case "clipped": {
-      const now = lineWith(after, fact.label) ?? "";
       const was = lineWith(before, fact.label);
-      if (was === undefined || was.includes("text-overflow:clip") || !now.includes("overflow:hidden") || !now.includes("text-overflow:clip")) {
-        fail(`the ${fact.label} button clips its label`);
-      }
+      if (was === undefined || was.includes("text-overflow:clip")) fail(`the ${fact.label} button clips its label`);
+      const why = clipFailure(capture, fact.label);
+      if (why !== null) fail(`the ${fact.label} button clips its label (${why})`);
       return;
     }
     case "faded": {

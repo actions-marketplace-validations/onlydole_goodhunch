@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildSiteData,
+  CAPTURE_SCRIPT,
   captionFor,
   contrastRatio,
   PARITY_MANIFEST_PATH,
@@ -119,6 +121,38 @@ describe("GitHub Pages demo data", () => {
     ).toThrow(/the replica label changed color/);
     expect(() => buildSiteData(ROOT, withFacts("overview", [{ kind: "unchanged" }]))).toThrow(/the screen is unchanged/);
     expect(() => buildSiteData(ROOT, withFacts("audit-log", [{ kind: "removed", text: "Audit Log", noun: "title", selector: "title" }]))).toThrow();
+  });
+
+  test("a clipped caption needs a fixed width narrower than the label", () => {
+    const BUTTON = '<button class="btn-primary" style="width:128px;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left">';
+    const source = readFileSync(join(ROOT, CAPTURE_SCRIPT), "utf8");
+    expect(source).toContain(BUTTON);
+    /** Builds the site data against a copy of the repo whose capture script renders `button` instead. */
+    const buildWith = (button: string) => {
+      const root = mkdtempSync(join(tmpdir(), "site-data-clip-"));
+      try {
+        for (const entry of readdirSync(ROOT)) if (entry !== "demo") symlinkSync(join(ROOT, entry), join(root, entry));
+        mkdirSync(join(root, "demo"));
+        for (const entry of readdirSync(join(ROOT, "demo"))) {
+          if (`demo/${entry}` !== CAPTURE_SCRIPT) symlinkSync(join(ROOT, "demo", entry), join(root, "demo", entry));
+        }
+        writeFileSync(join(root, CAPTURE_SCRIPT), source.replace(BUTTON, button));
+        return buildSiteData(root);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    expect(buildWith(BUTTON).visual.screens.find((s) => s.id === "deploy-form")!.change).toContain("clips its label");
+    for (const style of [
+      "min-width:max-content;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left",
+      "width:128px;min-width:max-content;overflow:hidden;white-space:nowrap;text-overflow:clip",
+      "width:400px;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left",
+      "width:max-content;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left",
+      "width:128px;overflow:hidden;text-overflow:clip;text-align:left",
+      "width:128px;overflow:visible;white-space:nowrap;text-overflow:clip;text-align:left",
+    ]) {
+      expect(() => buildWith(`<button class="btn-primary" style="${style}">`)).toThrow(/clips its label/);
+    }
   });
 
   test("the low-contrast check uses the WCAG ratio", () => {
