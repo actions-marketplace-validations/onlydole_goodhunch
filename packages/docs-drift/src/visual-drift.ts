@@ -159,6 +159,19 @@ function decodeOrClassify(bytes: Uint8Array, label: string) {
   }
 }
 
+/** Pixel changes at or below this share of a same-size image count as capture noise. */
+export const DEFAULT_NOISE_RATIO = 0.0005;
+
+/**
+ * Whether a pair still needs Jev after the deterministic byte and pixel comparison. Unreadable,
+ * byte-identical, and noise-only pairs are settled without it.
+ */
+export function pairNeedsJev(deterministic: VisualDeterministic, noiseRatio = DEFAULT_NOISE_RATIO): boolean {
+  if (deterministic.invalid !== null || deterministic.identical) return false;
+  const diff = deterministic.pixelDiff;
+  return !(diff !== null && diff.sameDimensions && diff.changedRatio <= noiseRatio);
+}
+
 export function analyzeScreenshotPair(input: VisualDriftInput, options: Pick<VisualDriftOptions, "pixel"> = {}): VisualDeterministic {
   const storedSha256 = sha256Hex(input.stored);
   const freshSha256 = sha256Hex(input.fresh);
@@ -293,7 +306,7 @@ export async function evaluateVisualDrift(input: VisualDriftInput, options: Visu
   if (deterministic.identical) {
     return unchanged(input, deterministic, "byte-identical capture, Jev not called");
   }
-  const noiseRatio = options.noiseRatio ?? 0.0005;
+  const noiseRatio = options.noiseRatio ?? DEFAULT_NOISE_RATIO;
   const diff = deterministic.pixelDiff;
   if (diff !== null && diff.sameDimensions && diff.changedRatio <= noiseRatio) {
     return unchanged(

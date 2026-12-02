@@ -33,4 +33,22 @@ describe("docs-drift caps the screenshots sent to Jev", () => {
     expect(report.log).toContain("screenshot img/2.png dropped by maxScreenshots");
     expect(calls).toBe(2);
   });
+
+  test("an unchanged pair doesn't use up the cap, so a changed pair after it still reaches Jev", async () => {
+    let calls = 0;
+    const runner = createStubJevRunner((req) => {
+      calls += 1;
+      const answers: Record<string, unknown> = {};
+      for (const [key, q] of Object.entries(req.questions)) answers[key] = q.type === "noul" ? { type: "noul", noul: 0.1 } : { type: "box", box: null };
+      return { model: "m", answers, usage: { input_tokens: 1, output_tokens: 0 } } as never;
+    });
+    const fresh = (path: string) => (path === "img/0.png" ? png(0) : png(255));
+    const report = await runDocsDrift({ diff: DIFF, repo: repoWithShots(2), mode: "stub", runner, freshCaptures: fresh, maxScreenshots: 1 });
+    expect(report.visualSkipped).toEqual([]);
+    expect(report.visual.map((v) => [v.imagePath, v.status])).toEqual([
+      ["img/0.png", "unchanged"],
+      ["img/1.png", "scored"],
+    ]);
+    expect(calls).toBe(1);
+  });
 });

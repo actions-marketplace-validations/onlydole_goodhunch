@@ -6,6 +6,7 @@ import { evaluateTextDriftBatch, type TextDriftInput, type TextDriftResult, type
 import {
   analyzeScreenshotPair,
   evaluateVisualDriftBatch,
+  pairNeedsJev,
   type VisualDriftInput,
   type VisualDriftResult,
 } from "./visual-drift.ts";
@@ -198,6 +199,7 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
   const visualInputs: VisualDriftInput[] = [];
   const maxScreenshots = options.maxScreenshots ?? MAX_SCREENSHOTS;
   const seenImages = new Set<string>();
+  let jevBound = 0;
   for (const ref of analysis.screenshots) {
     if (seenImages.has(ref.imagePath)) continue;
     seenImages.add(ref.imagePath);
@@ -214,12 +216,17 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
       visualSkipped.push({ ...ref, reason: "too-large", changedRatio: null });
       continue;
     }
-    if (visualInputs.length >= maxScreenshots) {
-      visualSkipped.push({ ...ref, reason: "over-limit", changedRatio: null });
-      note(`screenshot ${ref.imagePath} dropped by maxScreenshots`);
-      continue;
+    const input: VisualDriftInput = { doc: ref.doc, line: ref.line, imagePath: ref.imagePath, stored, fresh };
+    // The cap counts only pairs that still need Jev, so unchanged pairs can't crowd out changed ones.
+    if (pairNeedsJev(analyzeScreenshotPair(input))) {
+      if (jevBound >= maxScreenshots) {
+        visualSkipped.push({ ...ref, reason: "over-limit", changedRatio: null });
+        note(`screenshot ${ref.imagePath} dropped by maxScreenshots`);
+        continue;
+      }
+      jevBound += 1;
     }
-    visualInputs.push({ doc: ref.doc, line: ref.line, imagePath: ref.imagePath, stored, fresh });
+    visualInputs.push(input);
   }
 
   let text: TextDriftResult[];
