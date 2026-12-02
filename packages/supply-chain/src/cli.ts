@@ -123,10 +123,14 @@ function readDiff(path: string, stdin: () => string): string {
 
 /**
  * Error text can quote tarball member names, review payloads, or arguments. Escaping control
- * characters keeps each message on one log line, so it can't start a workflow command.
+ * characters keeps each message on one log line, and escaping the second character of `::` and
+ * `##[` leaves no workflow command or legacy log command prefix anywhere in it.
  */
 export function logSafe(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    .replace(/(?<=:):/g, "\\u003a")
+    .replace(/(?<=#)#(?=\[)/g, "\\u0023");
 }
 
 export interface CliIo {

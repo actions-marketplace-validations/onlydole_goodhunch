@@ -27,8 +27,21 @@ function craftedTarball(dir: string, name: string): { path: string; integrity: s
 
 describe("error text can't start a workflow command", () => {
   test("logSafe escapes every control character", () => {
-    expect(logSafe("a\n::error::x\r\u0085 b")).toBe("a\\u000a::error::x\\u000d\\u0085\\u2028b");
+    expect(logSafe("a\n::error::x\r\u0085 b")).toBe("a\\u000a:\\u003aerror:\\u003ax\\u000d\\u0085\\u2028b");
     expect(logSafe("plain text")).toBe("plain text");
+  });
+
+  test("logSafe leaves no workflow command or legacy log command prefix", () => {
+    expect(logSafe("x ::error title=a::b")).toBe("x :\\u003aerror title=a:\\u003ab");
+    expect(logSafe(":::")).toBe(":\\u003a\\u003a");
+    expect(logSafe("x ##[error]y")).toBe("x #\\u0023[error]y");
+    expect(logSafe("###[")).toBe("##\\u0023[");
+    for (const text of ["::warning::a", "a ##[group]b", "::::", "##[##[", ":\n:", "#\n#["]) {
+      const safe = logSafe(text);
+      expect(safe).not.toContain("::");
+      expect(safe).not.toContain("##[");
+    }
+    expect(logSafe("a: b # c [d]")).toBe("a: b # c [d]");
   });
 
   test("a tarball member name with a newline stays on one stderr line", async () => {
@@ -52,7 +65,7 @@ describe("error text can't start a workflow command", () => {
     expect(code).toBe(1);
     const text = err.join("");
     expect(text.split("\n").filter((l) => l.startsWith("::"))).toEqual([]);
-    expect(text).toContain("archive member x\\u000a::error title=forged::owned has unsupported type");
+    expect(text).toContain("archive member x\\u000a:\\u003aerror title=forged:\\u003aowned has unsupported type");
   });
 
   test("--annotations-out writes the annotations to a file and leaves stdout without them", async () => {
