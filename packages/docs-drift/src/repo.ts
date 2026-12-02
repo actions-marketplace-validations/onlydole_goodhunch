@@ -97,6 +97,13 @@ export function snapshotFromRecord(record: Readonly<Record<string, string | Uint
   };
 }
 
+/** Adds symbolic links a caller left out of the snapshot, such as ones a CI bundle dropped. */
+export function addSymlinks(repo: RepoSnapshot, paths: readonly string[]): RepoSnapshot {
+  if (paths.length === 0) return repo;
+  const symlinks = [...new Set([...(repo.listSymlinks?.() ?? []), ...paths])].sort();
+  return { ...repo, listSymlinks: () => symlinks };
+}
+
 export function isExcluded(path: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => path === prefix.replace(/\/+$/, "") || path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
 }

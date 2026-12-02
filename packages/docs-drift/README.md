@@ -135,6 +135,7 @@ docs-drift smoke  [--overlays <dir>]
 | `--asset-parity <file>` | Checks declared copies of doc assets against their sources by SHA-256 |
 | `--asset-parity-skipped <reason>` | Reports configured parity that had no trusted manifest, as `missing-from-base` or `unverified-base` |
 | `--max-html-docs <n>` | Caps the HTML docs scanned, 50 by default |
+| `--symlinks <file>` | Reads NUL-separated repo paths of symlinks left out of `--repo`, and reports the ones under doc paths as skipped |
 | `--concurrency <n>` | Caps parallel text checks, 8 by default |
 
 | Exit code | Meaning |

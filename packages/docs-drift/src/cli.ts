@@ -14,7 +14,7 @@ import {
   type RunMode,
 } from "./pipeline.ts";
 import { parseUnifiedDiff, type FileDiff } from "./diff.ts";
-import { excludePaths, isExcluded, loadRepoSnapshot } from "./repo.ts";
+import { addSymlinks, excludePaths, isExcluded, loadRepoSnapshot } from "./repo.ts";
 import { DEFAULT_FIXTURES_DIR, formatReplay, loadFixtureCase, loadFixtureCases, runReplay } from "./replay.ts";
 import { escapeData, renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
 import { createDocsDriftStubRunner } from "./stub.ts";
@@ -57,6 +57,8 @@ Options
                          parity was configured but has no trusted manifest, missing-from-base
                          or unverified-base, so the report says it wasn't checked
   --max-html-docs <n>    cap HTML docs scanned (default 50), generated and minified HTML is skipped
+  --symlinks <file>      NUL-separated repo paths of symbolic links left out of --repo, which
+                         are reported as skipped docs when they sit under doc paths
   --concurrency <n>      parallel Jev calls (default 8)
 `;
 
@@ -179,6 +181,17 @@ function loadAssetParityManifest(filePath: string): AssetParityRule[] {
   return rules;
 }
 
+/** Reads a NUL-separated list of repo-relative symlink paths, such as the stage 2 bundle writes. */
+function loadSymlinkList(filePath: string): string[] {
+  const paths = readFileSync(filePath, "utf8").split("\0").filter((p) => p !== "");
+  for (const path of paths) {
+    if (normalizeRepoRelPath(path) === null) {
+      throw new UsageError(`--symlinks path ${JSON.stringify(path)} in ${filePath} must be repo-relative, without .. segments or empty segments`);
+    }
+  }
+  return paths;
+}
+
 function paritySkipReason(value: string | undefined, hasManifest: boolean): AssetParitySkipReason | undefined {
   if (value === undefined) return undefined;
   if (hasManifest) throw new UsageError("--asset-parity-skipped can't be combined with --asset-parity");
@@ -212,6 +225,7 @@ async function commandCheck(argv: string[]): Promise<number> {
       "asset-parity": { type: "string" },
       "asset-parity-skipped": { type: "string" },
       "max-html-docs": { type: "string" },
+      symlinks: { type: "string" },
       "fail-on": { type: "string", default: "never" },
       "max-candidates": { type: "string" },
       concurrency: { type: "string" },
@@ -243,7 +257,7 @@ async function commandCheck(argv: string[]): Promise<number> {
   const assetParitySkipped = paritySkipReason(values["asset-parity-skipped"], assetParity !== undefined);
   const report = await runDocsDrift({
     diff: exclude.length === 0 ? diff : excludeFromDiff(parseUnifiedDiff(diff), exclude),
-    repo: excludePaths(loadRepoSnapshot(repoDir), exclude),
+    repo: excludePaths(addSymlinks(loadRepoSnapshot(repoDir), values.symlinks !== undefined ? loadSymlinkList(resolve(values.symlinks)) : []), exclude),
     mode,
     ...(runner !== undefined ? { runner } : {}),
     ...(freshCaptures !== undefined ? { freshCaptures } : {}),

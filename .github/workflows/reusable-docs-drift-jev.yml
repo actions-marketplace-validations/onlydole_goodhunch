@@ -323,9 +323,15 @@ jobs:
             fi
           fi
           echo "parity_sha256=${parity_sha}" >> "$GITHUB_OUTPUT"
+          # Symbolic links stay out of tree.tar, so a link can't point the check at a file outside
+          # the PR. Their paths, never their targets, go to symlinks.list, so the check can report a
+          # symlinked doc as skipped instead of passing a scan that never read it.
           git -C pr ls-tree -r -z HEAD | while IFS= read -r -d '' entry; do
-            case "$entry" in 100644\ *|100755\ *) printf '%s\0' "${entry#*$'\t'}" ;; esac
-          done > "$RUNNER_TEMP/files.list"
+            case "$entry" in
+              100644\ *|100755\ *) printf '%s\0' "${entry#*$'\t'}" ;;
+              120000\ *) printf '%s\0' "${entry#*$'\t'}" >&3 ;;
+            esac
+          done > "$RUNNER_TEMP/files.list" 3> "$bundle/symlinks.list"
           # --verbatim-files-from keeps a file name that starts with a dash from being read as
           # a tar option. It has to come before -T.
           tar -C pr --null --verbatim-files-from -T "$RUNNER_TEMP/files.list" -cf "$bundle/tree.tar"
@@ -509,6 +515,9 @@ jobs:
             args+=(--asset-parity "$bundle/asset-parity.json")
           elif [ -n "$DOCS_DRIFT_ASSET_PARITY" ]; then
             args+=(--asset-parity-skipped missing-from-base)
+          fi
+          if [ -s "$bundle/symlinks.list" ]; then
+            args+=(--symlinks "$bundle/symlinks.list")
           fi
           if [ -n "$LOW" ]; then args+=("--low=$LOW"); fi
           if [ -n "$HIGH" ]; then args+=("--high=$HIGH"); fi

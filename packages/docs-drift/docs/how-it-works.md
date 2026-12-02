@@ -150,7 +150,7 @@ Stage 2 treats everything from the PR as untrusted data.
 
 - The PR number, head, base, and draft state come from the GitHub API. The stage 1 artifact only supplies captures.
 - `prepare` builds the diff with `.gitattributes` from the base commit, so a PR can't mark its own source files binary to hide them.
-- The bundle leaves out symlinks, and `loadRepoSnapshot` skips them too, so a doc symlinked to `/proc/self/environ` or a runner file never gets read or quoted.
+- The bundle leaves out symlinks, and `loadRepoSnapshot` skips them too, so a doc symlinked to `/proc/self/environ` or a runner file never gets read or quoted. The bundle lists each dropped link by path in `symlinks.list`, and `--symlinks` reads that list, so a symlinked doc still shows as skipped and the check run stays neutral.
 - `prepare` stops when `tree.tar` passes 500 MiB, tar overhead included.
 - `prepare` skips the stage 1 artifact when it's over 200 MB. It reads the ZIP itself and keeps at most 500 captures, 20 MB per capture, and 200 MB in total, and it stops after reading 400 MB however far the archive claims to expand. It skips links, encrypted or unusual compression, duplicate or conflicting paths, absolute paths, and `..` segments. If the ZIP can't be read, the text checks still run without screenshots.
 - `jev` turns off workflow commands while the CLI prints output derived from the PR.
