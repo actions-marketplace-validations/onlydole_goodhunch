@@ -10,9 +10,10 @@ name: supply-chain
 #
 # - analyze holds the key and a read-only token. It reads the pull request head as data and runs
 #   the gate on it. Its check name differs from the required one, so it can't satisfy it.
-# - gate is the required check. It has no key, checks out nothing, and can only write pull
-#   requests. It confirms that the analysis covers the current head, turns armed auto-merge off
-#   unless the deterministic layer cleared that head, and then passes or fails.
+# - gate is the required check. It has no key and checks out nothing. It holds contents write
+#   and pull-requests write, because GitHub refuses to turn auto-merge off without both. It
+#   confirms that the analysis covers the current head, turns armed auto-merge off unless the
+#   deterministic layer cleared that head, and then passes or fails.
 # - automerge turns auto-merge on, and runs only when SUPPLY_CHAIN_AUTOMERGE is true and gate
 #   allowed it.
 #

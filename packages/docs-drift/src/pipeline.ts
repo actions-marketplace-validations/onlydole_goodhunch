@@ -219,6 +219,12 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
   for (const ref of analysis.screenshots) {
     if (seenImages.has(ref.imagePath)) continue;
     seenImages.add(ref.imagePath);
+    // The pair budget is checked before either image is loaded.
+    if (pairsAnalyzed >= maxAnalyzed) {
+      visualSkipped.push({ ...ref, reason: "over-limit", changedRatio: null });
+      note(`screenshot ${ref.imagePath} dropped by the deterministic image budget`);
+      continue;
+    }
     const fresh = options.freshCaptures?.(ref.imagePath);
     if (fresh === undefined) {
       if (options.freshCaptures !== undefined) {
@@ -242,7 +248,7 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
     }
     // A separate budget bounds the decoding itself, counted from the PNG headers before any pixel is read.
     const pixels = screenshotPairPixels({ stored, fresh });
-    if (pairsAnalyzed >= maxAnalyzed || pixelsAnalyzed + pixels > maxPixels) {
+    if (pixelsAnalyzed + pixels > maxPixels) {
       visualSkipped.push({ ...ref, reason: "over-limit", changedRatio: null });
       note(`screenshot ${ref.imagePath} dropped by the deterministic image budget`);
       continue;

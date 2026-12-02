@@ -303,8 +303,15 @@ function unchanged(input: VisualDriftInput, deterministic: VisualDeterministic, 
 
 /** Compares a stored doc screenshot with a fresh capture. Advisory, so Jev errors fail open. */
 export async function evaluateVisualDrift(input: VisualDriftInput, options: VisualDriftOptions): Promise<VisualDriftResult> {
+  // A comparison the caller already ran is reused only when it was made from these exact images.
+  const supplied = input.deterministic;
   const deterministic =
-    input.deterministic !== undefined && options.pixel === undefined ? input.deterministic : analyzeScreenshotPair(input, options);
+    supplied !== undefined &&
+    options.pixel === undefined &&
+    supplied.storedSha256 === sha256Hex(input.stored) &&
+    supplied.freshSha256 === sha256Hex(input.fresh)
+      ? supplied
+      : analyzeScreenshotPair(input, options);
   if (deterministic.invalid !== null) {
     const error = deterministic.invalid;
     options.log?.(`visual ${input.imagePath}: ${error}`);

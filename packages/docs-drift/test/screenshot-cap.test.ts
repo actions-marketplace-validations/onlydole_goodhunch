@@ -113,14 +113,37 @@ describe("docs-drift bounds the deterministic image work", () => {
     ]);
   });
 
-  test("evaluateVisualDrift reuses a comparison the caller already ran", async () => {
+  test("evaluateVisualDrift reuses a comparison the caller already ran for the same images", async () => {
     const { runner, counter } = countingRunner();
-    const pair = { doc: "README.md", line: 1, imagePath: "img/0.png", stored: png(0), fresh: png(255) };
-    // A precomputed result from a byte-identical pair stands in for this changed pair.
-    const deterministic = analyzeScreenshotPair({ ...pair, fresh: png(0) });
+    const pair = { doc: "README.md", line: 1, imagePath: "img/0.png", stored: png(0), fresh: png(0) };
+    const deterministic = analyzeScreenshotPair(pair);
     const result = await evaluateVisualDrift({ ...pair, deterministic }, { runner, thresholds: { low: 0.3, high: 0.75 } });
     expect(result.status).toBe("unchanged");
     expect(result.deterministic).toBe(deterministic);
     expect(counter.calls).toBe(0);
+  });
+
+  test("evaluateVisualDrift recomputes a comparison that belongs to different images", async () => {
+    const { runner, counter } = countingRunner();
+    const pair = { doc: "README.md", line: 1, imagePath: "img/0.png", stored: png(0), fresh: png(255) };
+    // A comparison from a byte-identical pair must not clear this changed pair.
+    const stale = analyzeScreenshotPair({ ...pair, fresh: png(0) });
+    const result = await evaluateVisualDrift({ ...pair, deterministic: stale }, { runner, thresholds: { low: 0.3, high: 0.75 } });
+    expect(result.status).not.toBe("unchanged");
+    expect(result.deterministic).not.toBe(stale);
+    expect(result.deterministic.identical).toBe(false);
+    expect(counter.calls).toBe(1);
+  });
+
+  test("the pair budget is checked before either image is read", async () => {
+    const { runner } = countingRunner();
+    const reads: string[] = [];
+    const freshCaptures = (path: string) => {
+      reads.push(path);
+      return png(0);
+    };
+    const report = await runDocsDrift({ diff: DIFF, repo: repoWithShots(2), mode: "stub", runner, freshCaptures, maxAnalyzedScreenshots: 1 });
+    expect(reads).toEqual(["img/0.png"]);
+    expect(report.visualSkipped.map((s) => [s.imagePath, s.reason])).toEqual([["img/1.png", "over-limit"]]);
   });
 });
