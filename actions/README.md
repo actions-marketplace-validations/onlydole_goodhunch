@@ -211,6 +211,8 @@ A required check matches by name. A pull request that adds or edits a workflow c
 
 Either way, give `.github/workflows/` a code owner and require code owner review, so a pull request that adds or changes a workflow waits for a person.
 
+Each job that holds the key waits in one queue per repository, and up to 100 runs can wait at once. GitHub cancels or rejects a run that arrives while the queue is full. That run's check reports as cancelled or never reports at all, so a required check on that pull request stays pending or fails, and the pull request can't merge. Nothing retries it. Once the queue has room, rerun the cancelled workflow run from the Actions tab or with `gh run rerun <run-id>`, or push a new commit to the pull request.
+
 ## Roll out in shadow mode
 
 Start with every result visible and nothing required. Tighten one step at a time.

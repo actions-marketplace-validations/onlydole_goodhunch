@@ -85,7 +85,7 @@ jobs:
     # One keyed triage at a time per repository. Runs wait in line, up to 100, instead of
     # replacing each other. A run dropped past that limit escalates through the label job.
     concurrency:
-      group: sec-triage-keyed
+      group: goodhunch-keyed-sec-triage
       queue: max
     permissions:
       contents: read # check out the reported repository
@@ -318,15 +318,22 @@ jobs:
     steps:
       # The lane crosses a job boundary, so it is checked again against the three known lanes.
       # An empty or unknown value, which is what a failed triage job leaves, escalates.
+      # The inputs are checked again too, so a dispatch that names both an issue and a report
+      # file never writes to the issue.
       - name: Resolve the lane
         id: lane
         env:
           TRIAGE_RESULT: ${{ needs.triage.result }}
           TRIAGE_LANE: ${{ needs.triage.outputs.lane }}
+          REPORT_PATH: ${{ inputs.report_path }}
         run: |
           set -euo pipefail
           if [ -n "$ISSUE_NUMBER" ] && ! [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]]; then
             echo "::error title=sec-triage::issue_number must be an issue number in digits."
+            exit 1
+          fi
+          if [ -n "$ISSUE_NUMBER" ] && [ -n "$REPORT_PATH" ]; then
+            echo "::error title=sec-triage::Pass issue_number or report_path, not both."
             exit 1
           fi
           lane="escalate-deep-review"

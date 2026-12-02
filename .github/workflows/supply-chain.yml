@@ -5,9 +5,10 @@ name: supply-chain
 # maintainer's latest review approves the exact head commit. block-and-escalate always fails,
 # and only an admin ruleset bypass gets past it.
 #
-# Runs on pull_request and pull_request_review (never pull_request_target) with a read-only
-# token. The gate code and its dependencies come from the base commit, and nothing from the PR is
-# installed or executed. GitHub still reads this workflow file itself from the PR's merge commit,
+# Runs on pull_request and pull_request_review (never pull_request_target). The token reads
+# contents and writes pull requests, which the gate uses only to turn off auto-merge. The gate
+# code and its dependencies come from the base commit, and nothing from the PR is installed or
+# executed. GitHub still reads this workflow file itself from the PR's merge commit,
 # so a PR that edits this file can change how it runs. Protect it with CODEOWNERS and required
 # code owner review, or run it as an organization ruleset required workflow (see the README).
 #
@@ -48,11 +49,11 @@ jobs:
     # Gated runs share one queue per repository, so a burst of bot pull requests uses the key
     # one at a time. A run dropped past 100 in line reports a cancelled check, which never passes.
     concurrency:
-      group: supply-chain-keyed
+      group: goodhunch-keyed-supply-chain
       queue: max
     permissions:
       contents: read # check out the base commit and the pull request head as data
-      pull-requests: read # read the reviews that can clear human-review
+      pull-requests: write # read the reviews that can clear human-review, and turn off auto-merge
     outputs:
       decision: ${{ steps.gate.outputs.decision }}
       deterministic_clear: ${{ steps.gate.outputs.deterministic_clear }}
@@ -123,7 +124,8 @@ jobs:
           : > "$RUNNER_TEMP/gaps.txt"
           : > "$RUNNER_TEMP/evidence.jsonl"
           # Package names and tarball member names reach stderr, so workflow commands stay off
-          # until this step ends.
+          # until this step ends. stderr joins stdout, so no line can land outside that window.
+          exec 2>&1
           stop="$(openssl rand -hex 16)"
           echo "::stop-commands::${stop}"
           trap 'echo "::${stop}::"' EXIT
@@ -224,7 +226,6 @@ jobs:
             "--maintainer=$MAINTAINERS"
             --json "$report"
             --xray-on-risk
-            --annotations-out "$annotations"
             "--title=$PR_TITLE"
             "--author=$PR_AUTHOR"
             "--head-ref=$HEAD_REF"
@@ -233,12 +234,20 @@ jobs:
           while read -r gap; do
             if [ -n "$gap" ]; then args+=("--incomplete=$gap"); fi
           done < "$RUNNER_TEMP/gaps.txt"
+          # The gate code comes from the base commit, which can predate --annotations-out and
+          # would reject it without writing a report. Such a gate prints its annotations to
+          # stdout instead, where they stay inert while workflow commands are off.
+          usage="$(bun "$CLI" help 2> /dev/null || true)"
+          if grep -qF -- '--annotations-out' <<< "$usage"; then
+            args+=(--annotations-out "$annotations")
+          fi
           # The summary quotes the pull request, so workflow commands are off while the gate runs.
           # Its annotations go to a file, escaped one per line, and print once commands are back on.
+          # stderr joins stdout, so no line can land outside that window.
           stop="$(openssl rand -hex 16)"
           echo "::stop-commands::${stop}"
           code=0
-          bun "$CLI" gate "${args[@]}" || code=$?
+          bun "$CLI" gate "${args[@]}" 2>&1 || code=$?
           echo "::${stop}::"
           if [ -s "$annotations" ]; then cat "$annotations"; fi
           # The exit status and the report have to agree before the check can pass. Exit 0 only
@@ -288,6 +297,26 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           exit "$code"
 
+      # Auto-merge that an earlier head armed stays armed after a push from someone with write
+      # access. Unless the deterministic layer cleared this head by itself, it goes off before
+      # this required check finishes, so a pass on a Jev score alone can't merge the new head.
+      # A failed read or disable fails the check.
+      - name: Turn off auto-merge unless the deterministic layer cleared this head
+        if: always() && vars.SUPPLY_CHAIN_AUTOMERGE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DETERMINISTIC_CLEAR: ${{ steps.gate.outputs.deterministic_clear }}
+        run: |
+          set -euo pipefail
+          if [ "$DETERMINISTIC_CLEAR" = "true" ]; then exit 0; fi
+          armed="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          if [ "$armed" = "true" ]; then
+            gh pr merge "$PR_NUMBER" --repo "$REPO" --disable-auto
+            echo "::notice title=supply-chain::Auto-merge is off because the deterministic layer didn't clear this head."
+          fi
+
       - name: Upload gate report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -299,8 +328,9 @@ jobs:
 
   # Opt in with the repository variable SUPPLY_CHAIN_AUTOMERGE=true and "Allow auto-merge" in the
   # repository settings, and only when the gate job is a required check. GitHub's auto-merge waits
-  # for every required check and review, and a later push re-runs the gate on the new head, so
-  # this only saves the click. It never checks out or runs anything from the pull request.
+  # for every required check and review, and a later push re-runs the gate on the new head, which
+  # turns auto-merge off again unless the deterministic layer clears that head too. So this only
+  # saves the click. It never checks out or runs anything from the pull request.
   #
   # It only runs when the deterministic layer cleared the bump by itself. A bump that changes
   # package source passes the gate on a Jev score, so this job leaves it for a person. Pair it

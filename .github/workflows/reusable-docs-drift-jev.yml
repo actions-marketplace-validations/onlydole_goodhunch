@@ -405,7 +405,7 @@ jobs:
     # One keyed Jev run at a time per repository. Runs wait in line, up to 100, instead of
     # replacing each other. A run dropped past that limit publishes nothing, which fails open.
     concurrency:
-      group: docs-drift-jev-keyed
+      group: goodhunch-keyed-docs-drift-jev
       queue: max
     permissions:
       contents: read

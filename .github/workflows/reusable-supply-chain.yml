@@ -90,7 +90,7 @@ jobs:
     # one at a time. Up to 100 wait in line. A run dropped past that limit reports a cancelled
     # check, which never passes. Other authors get a group of their own and never wait.
     concurrency:
-      group: ${{ contains(inputs.bot_logins, github.event.pull_request.user.login) && 'supply-chain-keyed' || format('supply-chain-ungated-{0}', github.run_id) }}
+      group: ${{ contains(inputs.bot_logins, github.event.pull_request.user.login) && 'goodhunch-keyed-supply-chain' || format('supply-chain-ungated-{0}', github.run_id) }}
       queue: max
     permissions:
       contents: read # check out the pull request head as data
@@ -228,7 +228,8 @@ jobs:
           : > "$RUNNER_TEMP/gaps.txt"
           : > "$RUNNER_TEMP/evidence.jsonl"
           # Package names and tarball member names reach stderr, so workflow commands stay off
-          # until this step ends.
+          # until this step ends. stderr joins stdout, so no line can land outside that window.
+          exec 2>&1
           stop="$(openssl rand -hex 16)"
           echo "::stop-commands::${stop}"
           trap 'echo "::${stop}::"' EXIT
@@ -347,10 +348,11 @@ jobs:
           done < "$RUNNER_TEMP/gaps.txt"
           # The summary quotes the pull request, so workflow commands are off while the gate runs.
           # Its annotations go to a file, escaped one per line, and print once commands are back on.
+          # stderr joins stdout, so no line can land outside that window.
           stop="$(openssl rand -hex 16)"
           echo "::stop-commands::${stop}"
           code=0
-          bun "$CLI" gate "${args[@]}" || code=$?
+          bun "$CLI" gate "${args[@]}" 2>&1 || code=$?
           echo "::${stop}::"
           if [ -s "$annotations" ]; then cat "$annotations"; fi
           # The exit status and the report have to agree before the check can pass. Exit 0 only
