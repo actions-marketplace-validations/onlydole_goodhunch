@@ -167,7 +167,7 @@ The workflow in [`.github/workflows/supply-chain.yml`](../../../.github/workflow
 | Job | Check name | Key | Token | What it does |
 | --- | --- | --- | --- | --- |
 | `analyze` | `analyze` | yes | `contents: read`, `pull-requests: read` | Reads the PR head as data, runs the gate, and reports the decision, the exit status, whether the deterministic checks cleared the bump by themselves, and the head commit it judged. |
-| `gate` | `gate`, the required check | no | `pull-requests: write` | Always runs. It confirms the result covers the PR's current head, turns armed auto-merge off unless the deterministic checks cleared that head, and then passes or fails. |
+| `gate` | `gate`, the required check | no | `contents: write`, `pull-requests: write` | Always runs. It confirms the result covers the PR's current head, turns armed auto-merge off unless the deterministic checks cleared that head, and then passes or fails. |
 | `automerge` | `automerge` | no | `contents: write`, `pull-requests: write` | Turns auto-merge on for the head `gate` checked, only when `SUPPLY_CHAIN_AUTOMERGE` is `true` and `gate` allowed it. |
 
 The gate code and its dependencies come from the base commit, and no job installs or executes anything from the PR. The token that can write pull requests never shares a job with the key or with the package tarballs `analyze` reads.

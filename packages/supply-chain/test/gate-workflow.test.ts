@@ -298,7 +298,7 @@ describe("supply-chain job layout", () => {
     for (const key of ["decision", "deterministic_clear", "exit_code", "head_sha"]) expect(analyze).toContain(`      ${key}: \${{ steps.gate.outputs.${key} }}`);
   });
 
-  test("the required gate check always runs, holds no key, checks out nothing, and only writes pull requests", () => {
+  test("the required gate check always runs, holds no key, checks out nothing, and has only the write access disarming auto-merge needs", () => {
     const gate = jobBlock("supply-chain.yml", "gate");
     expect(gate).toContain("    name: gate\n");
     expect(gate).toContain("    needs: analyze\n");
@@ -308,7 +308,7 @@ describe("supply-chain job layout", () => {
     expect(gate).not.toContain("uses:");
     const after = gate.slice(gate.indexOf("    permissions:\n")).split("\n").slice(1);
     const permissions = after.slice(0, after.findIndex((l) => !l.startsWith("      ")));
-    expect(permissions.map((l) => l.trim().split(" #")[0])).toEqual(["pull-requests: write"]);
+    expect(permissions.map((l) => l.trim().split(" #")[0])).toEqual(["contents: write", "pull-requests: write"]);
   });
 
   test("only the gate job carries the required check name", () => {

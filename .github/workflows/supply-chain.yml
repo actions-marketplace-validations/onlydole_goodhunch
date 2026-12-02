@@ -337,7 +337,11 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # GitHub's disablePullRequestAutoMerge mutation refuses GITHUB_TOKEN without contents: write.
+    # A live test on 2026-12-02 got "Resource not accessible by integration" with pull-requests:
+    # write alone and with contents: read added. This job holds no key and runs no pull request code.
     permissions:
+      contents: write # required by GitHub to turn auto-merge off
       pull-requests: write # read the pull request head and auto-merge state, and turn auto-merge off
     outputs:
       arm: ${{ steps.verdict.outputs.arm }}
