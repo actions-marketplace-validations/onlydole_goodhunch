@@ -1,5 +1,5 @@
 import type { NamedChunk } from "@goodhunch/core";
-import { IGNORE_MARKER, isExternalTarget, parseSrcsetCandidates, type DocLink, type DocSection } from "./markdown.ts";
+import { atxHeading, IGNORE_MARKER, isExternalTarget, parseSrcsetCandidates, type DocLink, type DocSection } from "./markdown.ts";
 
 const IMAGE_ASSET_EXT_RE = /\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/i;
 
@@ -810,11 +810,11 @@ export function parseHtmlSections(docPath: string, content: string): DocSection[
 
   lines.forEach((line, index) => {
     const lineNo = index + 1;
-    const heading = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
+    const heading = atxHeading(line, false);
     if (heading) {
       flush(lineNo - 1);
-      const level = heading[1]!.length;
-      const title = heading[2]!.trim();
+      const level = heading.level;
+      const title = heading.title.trim();
       while (stack.length > 0 && stack.at(-1)!.level >= level) stack.pop();
       stack.push({ level, text: title });
       const base = slugify(title);

@@ -2,38 +2,87 @@ import type { NamedChunk } from "@goodhunch/core";
 import { extractHtmlLinks, isHtmlDocPath, parseHtmlSections, splitHtmlSections } from "./html.ts";
 import type { RepoSnapshot } from "./repo.ts";
 
+type GlobToken =
+  | { readonly kind: "char"; readonly char: string }
+  | { readonly kind: "segment-char" | "segment-run" | "any-run" | "dirs" };
+
+function globTokens(pattern: string): GlobToken[] {
+  const tokens: GlobToken[] = [];
+  for (let i = 0; i < pattern.length; ) {
+    const ch = pattern[i]!;
+    if (ch === "*" && pattern[i + 1] === "*") {
+      const dirs = pattern[i + 2] === "/";
+      tokens.push({ kind: dirs ? "dirs" : "any-run" });
+      i += dirs ? 3 : 2;
+    } else {
+      tokens.push(ch === "*" ? { kind: "segment-run" } : ch === "?" ? { kind: "segment-char" } : { kind: "char", char: ch });
+      i++;
+    }
+  }
+  return tokens;
+}
+
+/** A character `.` in a regular expression won't match. */
+function isLineTerminator(ch: string | undefined): boolean {
+  return ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029";
+}
+
+function sameCaseless(a: string, b: string): boolean {
+  return a === b || a.toLowerCase() === b.toLowerCase() || a.toUpperCase() === b.toUpperCase();
+}
+
+/**
+ * Matches a repo path against a doc glob, case-insensitively. A double star and a slash match any
+ * number of directories, `**` matches anything, `*` anything inside one segment, and `?` one
+ * character in a segment. The glob runs as a set of states over one forward pass of the path, so a
+ * glob full of stars costs the path length times the glob length and never backtracks.
+ */
 export function matchDocGlob(path: string, pattern: string): boolean {
   const normPath = path.replace(/^\.\/+/, "").replace(/^\/+/, "");
   const normPattern = pattern.trim().replace(/^\.\/+/, "").replace(/^\/+/, "");
   if (normPattern === "") return false;
-  let re = "^";
-  for (let i = 0; i < normPattern.length; ) {
-    const ch = normPattern[i]!;
-    if (ch === "*" && normPattern[i + 1] === "*") {
-      if (normPattern[i + 2] === "/") {
-        re += "(?:.*/)?";
-        i += 3;
-      } else {
-        re += ".*";
-        i += 2;
+  const tokens = globTokens(normPattern);
+  const t = tokens.length;
+  // State k waits on token k and state t accepts. State t + 1 + k sits inside the directories of a
+  // dirs token k, where it has consumed at least one character and still needs a closing slash.
+  let current = new Uint8Array(2 * t + 1);
+  let next = new Uint8Array(2 * t + 1);
+  const skipEmpty = (states: Uint8Array) => {
+    for (let k = 0; k < t; k++) {
+      if (states[k] !== 1) continue;
+      const kind = tokens[k]!.kind;
+      if (kind !== "char" && kind !== "segment-char") states[k + 1] = 1;
+      if (kind === "dirs") states[t + 1 + k] = 1;
+    }
+  };
+  current[0] = 1;
+  skipEmpty(current);
+  for (let i = 0; i < normPath.length; i++) {
+    const ch = normPath[i]!;
+    next.fill(0);
+    let alive = false;
+    const reach = (state: number) => {
+      next[state] = 1;
+      alive = true;
+    };
+    for (let k = 0; k < t; k++) {
+      const token = tokens[k]!;
+      if (current[k] === 1) {
+        if (token.kind === "char" && sameCaseless(ch, token.char)) reach(k + 1);
+        if (token.kind === "segment-char" && ch !== "/") reach(k + 1);
+        if (token.kind === "segment-run" && ch !== "/") reach(k);
+        if (token.kind === "any-run" && !isLineTerminator(ch)) reach(k);
       }
-      continue;
+      if (token.kind === "dirs" && current[t + 1 + k] === 1) {
+        if (!isLineTerminator(ch)) reach(t + 1 + k);
+        if (ch === "/") reach(k + 1);
+      }
     }
-    if (ch === "*") {
-      re += "[^/]*";
-      i++;
-      continue;
-    }
-    if (ch === "?") {
-      re += "[^/]";
-      i++;
-      continue;
-    }
-    re += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    i++;
+    if (!alive) return false;
+    skipEmpty(next);
+    [current, next] = [next, current];
   }
-  re += "$";
-  return new RegExp(re, "i").test(normPath);
+  return current[t] === 1;
 }
 
 export function isDocPath(path: string, docGlobs?: readonly string[]): boolean {
@@ -88,13 +137,202 @@ export interface DocLink {
   readonly isImage: boolean;
 }
 
-const INLINE_LINK_RE = /(!?)\[(?:[^\]\\]|\\.)*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
-const HTML_SRC_RE = /<(?:img|source)\b[^>]*?\ssrc\s*=\s*["']([^"'\s]+)/gi;
-const HTML_SRCSET_RE = /<(?:img|source)\b[^>]*?\ssrcset\s*=\s*["']([^"']+)["']/gi;
+const WHITESPACE_RE = /\s/;
+
+/** JavaScript's `\s`, the whitespace these scanners treat as a separator. */
+function isSpace(ch: string | undefined): boolean {
+  return ch !== undefined && WHITESPACE_RE.test(ch);
+}
+
+/**
+ * The text inside each code span on one line, CommonMark style. A run of N backticks opens a span
+ * that the next run of exactly N backticks closes, and a run with no partner stays literal.
+ */
+function codeSpanTexts(line: string): string[] {
+  const runs = backtickRuns(line);
+  const texts: string[] = [];
+  for (let i = line.indexOf("`"); i !== -1; ) {
+    let n = 1;
+    while (line[i + n] === "`") n++;
+    const close = runs.closeFor(i);
+    if (close !== -1) texts.push(line.slice(i + n, close));
+    i = line.indexOf("`", close === -1 ? i + n : close + n);
+  }
+  return texts;
+}
+
+/** For each index, the next index at or after it whose character `matches` accepts, or -1. */
+function nextIndexOf(text: string, matches: (ch: string) => boolean): Int32Array {
+  const out = new Int32Array(text.length + 1);
+  out[text.length] = -1;
+  for (let i = text.length - 1; i >= 0; i--) out[i] = matches(text[i]!) ? i : out[i + 1]!;
+  return out;
+}
+
+/**
+ * Inline links and images on one line, `[text](target "title")` with an optional `!`. Link text runs
+ * to the first unescaped `]`. Every lookup comes from tables built in one backward pass, and the part
+ * after each `]` is matched once however many `[` share it, so the scan stays linear.
+ */
+function inlineLinks(line: string): { readonly target: string; readonly isImage: boolean }[] {
+  const n = line.length;
+  if (!line.includes("[")) return [];
+  // textEnd[p] is the `]` that closes link text starting at p, or -1. An escape skips a character,
+  // and an escape before a line terminator ends the text with no close.
+  const textEnd = new Int32Array(n + 2).fill(-1);
+  for (let p = n - 1; p >= 0; p--) {
+    const ch = line[p]!;
+    if (ch === "]") textEnd[p] = p;
+    else if (ch === "\\") textEnd[p] = p + 1 < n && !isLineTerminator(line[p + 1]) ? textEnd[p + 2]! : -1;
+    else textEnd[p] = textEnd[p + 1]!;
+  }
+  const notSpace = nextIndexOf(line, (ch) => !isSpace(ch));
+  const nextGt = nextIndexOf(line, (ch) => ch === ">");
+  const nextDouble = nextIndexOf(line, (ch) => ch === '"');
+  const nextSingle = nextIndexOf(line, (ch) => ch === "'");
+  const bareEnd = new Int32Array(n + 1);
+  bareEnd[n] = n;
+  for (let i = n - 1; i >= 0; i--) bareEnd[i] = line[i] === ")" || isSpace(line[i]) ? i : bareEnd[i + 1]!;
+  const skipSpace = (i: number) => (i >= n || notSpace[i] === -1 ? n : notSpace[i]!);
+
+  /** Where `\s*)` or `\s+"title"\s*)` ends after a target that ends at p, or -1. */
+  const afterTarget = (p: number): number => {
+    const q = skipSpace(p);
+    const quote = line[q];
+    if (q > p && (quote === '"' || quote === "'")) {
+      const close = (quote === '"' ? nextDouble : nextSingle)[q + 1] ?? -1;
+      if (close !== -1) {
+        const r = skipSpace(close + 1);
+        if (line[r] === ")") return r + 1;
+      }
+    }
+    return line[q] === ")" ? q + 1 : -1;
+  };
+  const tails = new Map<number, { readonly target: string; readonly end: number } | null>();
+  const tailAt = (close: number) => {
+    const cached = tails.get(close);
+    if (cached !== undefined) return cached;
+    let result: { target: string; end: number } | null = null;
+    if (line[close + 1] === "(") {
+      const k = skipSpace(close + 2);
+      if (line[k] === "<") {
+        const gt = nextGt[k + 1] ?? -1;
+        const end = gt > k + 1 ? afterTarget(gt + 1) : -1;
+        if (end !== -1) result = { target: line.slice(k, gt + 1), end };
+      }
+      if (result === null && k < n && bareEnd[k]! > k) {
+        const end = afterTarget(bareEnd[k]!);
+        if (end !== -1) result = { target: line.slice(k, bareEnd[k]!), end };
+      }
+    }
+    tails.set(close, result);
+    return result;
+  };
+
+  const links: { target: string; isImage: boolean }[] = [];
+  let pos = 0;
+  for (let s = line.indexOf("["); s !== -1; s = line.indexOf("[", Math.max(s + 1, pos))) {
+    const close = textEnd[s + 1]!;
+    const tail = close === -1 ? null : tailAt(close);
+    if (tail === null) continue;
+    links.push({ target: tail.target, isImage: s > pos && line[s - 1] === "!" });
+    pos = tail.end;
+  }
+  return links;
+}
+
+/** True when `text` holds the lowercase ASCII `word` at `at`, ignoring ASCII case only, as a regex `i` flag does. */
+function asciiStartsWith(text: string, word: string, at: number): boolean {
+  if (at < 0 || at + word.length > text.length) return false;
+  for (let i = 0; i < word.length; i++) {
+    let c = text.charCodeAt(at + i);
+    if (c >= 65 && c <= 90) c += 32;
+    if (c !== word.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+function isWordChar(ch: string | undefined): boolean {
+  return ch !== undefined && /\w/.test(ch);
+}
+
+/**
+ * Values of one attribute on raw HTML tags in a Markdown line. From each opener such as `<img`, the
+ * first whitespace followed by `name = "` before the tag's `>` gives the value. `quoted` values run to
+ * the next quote and need one, and other values run to whitespace or a quote. Openers and attributes
+ * are each found once in a forward pass, so a line full of openers with no `>` stays linear.
+ */
+function tagAttributeValues(line: string, tags: readonly string[], name: string, quoted: boolean): string[] {
+  if (!line.includes("<")) return [];
+  const n = line.length;
+  const nextQuote = nextIndexOf(line, (ch) => ch === '"' || ch === "'");
+  const attrs: { at: number; value: string; end: number }[] = [];
+  for (let w = 0; w < n; w++) {
+    if (!isSpace(line[w]) || !asciiStartsWith(line, name, w + 1)) continue;
+    let k = w + 1 + name.length;
+    while (isSpace(line[k])) k++;
+    if (line[k] !== "=") continue;
+    k++;
+    while (isSpace(line[k])) k++;
+    if (line[k] !== '"' && line[k] !== "'") continue;
+    const start = k + 1;
+    if (quoted) {
+      const end = nextQuote[start] ?? -1;
+      if (end > start) attrs.push({ at: w, value: line.slice(start, end), end: end + 1 });
+    } else {
+      let end = start;
+      while (end < n && line[end] !== '"' && line[end] !== "'" && !isSpace(line[end])) end++;
+      if (end > start) attrs.push({ at: w, value: line.slice(start, end), end });
+    }
+  }
+  if (attrs.length === 0) return [];
+  const nextGt = nextIndexOf(line, (ch) => ch === ">");
+  const values: string[] = [];
+  let pos = 0;
+  let a = 0;
+  for (let o = line.indexOf("<"); o !== -1; o = line.indexOf("<", Math.max(o + 1, pos))) {
+    const tag = tags.find((t) => asciiStartsWith(line, t, o + 1) && !isWordChar(line[o + 1 + t.length]));
+    if (tag === undefined) continue;
+    const from = o + 1 + tag.length;
+    while (a < attrs.length && attrs[a]!.at < from) a++;
+    if (a === attrs.length) break;
+    const gt = nextGt[from] ?? -1;
+    const attr = attrs[a]!;
+    if (gt !== -1 && attr.at > gt) continue;
+    values.push(attr.value);
+    pos = attr.end;
+  }
+  return values;
+}
 
 const blank = (text: string) => text.replace(/[^\n]/g, " ");
 
+/**
+ * Finds the closing run for a backtick run that starts at `start`, which is the next run of exactly
+ * the same length. Each run links to its partner once, so a text full of unmatched runs stays linear.
+ */
+function backtickRuns(text: string): { closeFor(start: number): number } {
+  const starts: number[] = [];
+  const lengths: number[] = [];
+  for (let i = text.indexOf("`"); i !== -1; ) {
+    let j = i + 1;
+    while (text[j] === "`") j++;
+    starts.push(i);
+    lengths.push(j - i);
+    i = text.indexOf("`", j);
+  }
+  const partner = new Map<number, number>();
+  const nextOfLength = new Map<number, number>();
+  for (let r = starts.length - 1; r >= 0; r--) {
+    const next = nextOfLength.get(lengths[r]!);
+    if (next !== undefined) partner.set(starts[r]!, next);
+    nextOfLength.set(lengths[r]!, starts[r]!);
+  }
+  return { closeFor: (start) => partner.get(start) ?? -1 };
+}
+
 function blankInline(text: string, startInComment: boolean): { text: string; inComment: boolean } {
+  const runs = backtickRuns(text);
   let out = "";
   let i = 0;
   let inComment = startInComment;
@@ -114,16 +352,9 @@ function blankInline(text: string, startInComment: boolean): { text: string; inC
     if (text[i] === "`") {
       let n = 1;
       while (text[i + n] === "`") n++;
-      const run = "`".repeat(n);
-      let close = -1;
-      for (let j = text.indexOf(run, i + n); j !== -1; j = text.indexOf(run, j + 1)) {
-        if (text[j - 1] !== "`" && text[j + n] !== "`") {
-          close = j;
-          break;
-        }
-      }
+      const close = runs.closeFor(i);
       if (close === -1) {
-        out += run;
+        out += "`".repeat(n);
         i += n;
       } else {
         out += blank(text.slice(i, close + n));
@@ -199,7 +430,9 @@ export function parseSrcsetCandidates(value: string): { readonly url: string; re
     let url = value.slice(start, i);
     let ended = false;
     if (url.endsWith(",")) {
-      url = url.replace(/,+$/, "");
+      let end = url.length;
+      while (end > 0 && url[end - 1] === ",") end--;
+      url = url.slice(0, end);
       ended = true;
     }
     if (url !== "") candidates.push({ url, offset: start });
@@ -219,7 +452,7 @@ export function parseSrcsetCandidates(value: string): { readonly url: string; re
   return candidates;
 }
 
-const HTML_HREF_RE = /<a\b[^>]*?\shref\s*=\s*["']([^"']+)["']/gi;
+const IMAGE_TAGS = ["img", "source"] as const;
 const REF_DEF_RE = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]+>|\S+)/;
 
 export function extractLinks(content: string): DocLink[] {
@@ -229,17 +462,17 @@ export function extractLinks(content: string): DocLink[] {
     if (mask[index]) return;
     const line = raw;
     const lineNo = index + 1;
-    for (const m of line.matchAll(INLINE_LINK_RE)) {
-      links.push({ target: m[2]!.replace(/^<|>$/g, ""), line: lineNo, isImage: m[1] === "!" });
+    for (const link of inlineLinks(line)) {
+      links.push({ target: link.target.replace(/^<|>$/g, ""), line: lineNo, isImage: link.isImage });
     }
-    for (const m of line.matchAll(HTML_SRCSET_RE)) {
-      for (const url of parseSrcset(m[1]!)) links.push({ target: url, line: lineNo, isImage: true });
+    for (const value of tagAttributeValues(line, IMAGE_TAGS, "srcset", true)) {
+      for (const url of parseSrcset(value)) links.push({ target: url, line: lineNo, isImage: true });
     }
-    for (const m of line.matchAll(HTML_SRC_RE)) {
-      links.push({ target: m[1]!, line: lineNo, isImage: true });
+    for (const value of tagAttributeValues(line, IMAGE_TAGS, "src", false)) {
+      links.push({ target: value, line: lineNo, isImage: true });
     }
-    for (const m of line.matchAll(HTML_HREF_RE)) {
-      links.push({ target: m[1]!, line: lineNo, isImage: false });
+    for (const value of tagAttributeValues(line, ["a"], "href", true)) {
+      links.push({ target: value, line: lineNo, isImage: false });
     }
     const ref = REF_DEF_RE.exec(line);
     if (ref) {
@@ -344,7 +577,9 @@ export function targetCandidatePaths(
     };
     push(basePath);
     if (isImage) return;
-    const clean = basePath.replace(/\/+$/, "");
+    let cleanEnd = basePath.length;
+    while (cleanEnd > 0 && basePath[cleanEnd - 1] === "/") cleanEnd--;
+    const clean = basePath.slice(0, cleanEnd);
     for (const suffix of DOC_ROUTE_SUFFIXES) {
       push(`${clean}${suffix}`);
     }
@@ -409,7 +644,7 @@ export function findMentions(
   const out: Mention[] = [];
   lines.forEach((line, index) => {
     if (!re.test(line)) return;
-    const inlineCode = [...line.matchAll(/(`+)((?:(?!\1).)+)\1/g)].some((m) => re.test(m[2]!));
+    const inlineCode = codeSpanTexts(line).some((code) => re.test(code));
     out.push({
       line: index + 1,
       text: line.trim(),
@@ -428,7 +663,7 @@ export function codeText(content: string): string {
   const parts: string[] = [];
   lines.forEach((line, index) => {
     if (mask[index]) parts.push(line);
-    else for (const m of line.matchAll(/(`+)((?:(?!\1).)+)\1/g)) parts.push(m[2]!);
+    else parts.push(...codeSpanTexts(line));
   });
   return parts.join("\n");
 }
@@ -450,6 +685,39 @@ export interface DocSection {
   readonly startLine: number;
   readonly endLine: number;
   readonly text: string;
+}
+
+/**
+ * Parses an ATX heading line forward. With `markdown` it reads up to three spaces of indent and drops
+ * closing `#` characters, as `/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/` does. Without it the line must
+ * start at `#` and only trailing whitespace is dropped, as `/^(#{1,6})\s+(.+?)\s*$/` does. The
+ * title is the same text those patterns capture, found from both ends instead of by backtracking.
+ */
+export function atxHeading(line: string, markdown: boolean): { readonly level: number; readonly title: string } | null {
+  const n = line.length;
+  let w = 0;
+  if (markdown) while (w < n && isSpace(line[w])) w++;
+  if (w > 3 || line[w] !== "#") return null;
+  let h = w;
+  while (line[h] === "#") h++;
+  const level = h - w;
+  if (level > 6 || !isSpace(line[h])) return null;
+  let m = h;
+  while (m < n && isSpace(line[m])) m++;
+  if (m === n) {
+    // Only whitespace follows. The title is then one whitespace character the pattern gives back.
+    for (let j = n - 1; j > h; j--) if (!isLineTerminator(line[j])) return { level, title: line[j]! };
+    return null;
+  }
+  let e = n;
+  while (e > m && isSpace(line[e - 1])) e--;
+  if (markdown) {
+    while (e > m && line[e - 1] === "#") e--;
+    while (e > m && isSpace(line[e - 1])) e--;
+  }
+  const title = line.slice(m, Math.max(m + 1, e));
+  for (let k = 0; k < title.length; k++) if (isLineTerminator(title[k])) return null;
+  return { level, title };
 }
 
 export function parseDocSections(docPath: string, content: string): DocSection[] {
@@ -487,11 +755,11 @@ export function parseDocSections(docPath: string, content: string): DocSection[]
 
   lines.forEach((line, index) => {
     const lineNo = index + 1;
-    const heading = !mask[index] ? /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line) : null;
+    const heading = !mask[index] ? atxHeading(line, true) : null;
     if (heading) {
       flush(lineNo - 1);
-      const level = heading[1]!.length;
-      const title = heading[2]!.trim();
+      const level = heading.level;
+      const title = heading.title.trim();
       while (stack.length > 0 && stack.at(-1)!.level >= level) stack.pop();
       stack.push({ level, text: title });
       const base = slugify(title);
@@ -554,23 +822,39 @@ export function windowSectionText(
     return { text: trimToMaxChars(section.text, maxChars), truncated: true };
   }
 
+  // The rendered length is tracked as lines are added, so each candidate costs O(1) instead of a
+  // full render. It equals renderKeptLines(lines, keep).length at every step.
   const keep = new Set<number>();
-  for (const idx of relativeFocus) {
+  let keptChars = 0;
+  let gaps = 0;
+  let lowest = Infinity;
+  let highest = -Infinity;
+  const gapsWith = (idx: number) => {
+    if (keep.size === 0) return 0;
+    const below = lowest < idx;
+    const above = highest > idx;
+    return gaps - (below && above ? 1 : 0) + (below && !keep.has(idx - 1) ? 1 : 0) + (above && !keep.has(idx + 1) ? 1 : 0);
+  };
+  const lengthWith = (idx: number) => {
+    const g = gapsWith(idx);
+    return keptChars + lines[idx]!.length + 3 * g + keep.size + g;
+  };
+  /** Keeps `idx` when the render still fits, and says whether it did. */
+  const tryKeep = (idx: number) => {
+    if (lengthWith(idx) > maxChars) return false;
+    gaps = gapsWith(idx);
+    keptChars += lines[idx]!.length;
     keep.add(idx);
-    if (renderKeptLines(lines, keep).length > maxChars) {
-      keep.delete(idx);
-    }
-  }
+    lowest = Math.min(lowest, idx);
+    highest = Math.max(highest, idx);
+    return true;
+  };
+  for (const idx of relativeFocus) tryKeep(idx);
   if (keep.size === 0) {
     return { text: trimToMaxChars(lines[relativeFocus[0]!]!, maxChars), truncated: true };
   }
 
-  if (headingLine !== null && !keep.has(0)) {
-    keep.add(0);
-    if (renderKeptLines(lines, keep).length > maxChars) {
-      keep.delete(0);
-    }
-  }
+  if (headingLine !== null && !keep.has(0)) tryKeep(0);
 
   const radius = 20;
   for (let d = 1; d <= radius; d++) {
@@ -578,12 +862,7 @@ export function windowSectionText(
     for (const idx of relativeFocus) {
       for (const candidate of [idx - d, idx + d]) {
         if (candidate < 0 || candidate >= lines.length || keep.has(candidate)) continue;
-        keep.add(candidate);
-        if (renderKeptLines(lines, keep).length <= maxChars) {
-          addedAny = true;
-        } else {
-          keep.delete(candidate);
-        }
+        if (tryKeep(candidate)) addedAny = true;
       }
     }
     if (!addedAny) break;
@@ -600,10 +879,10 @@ export function splitSections(docPath: string, content: string, maxSections = 12
   const seen = new Map<string, number>();
   let current: { id: string; lines: string[] } = { id: "preamble", lines: [] };
   lines.forEach((line, index) => {
-    const heading = !mask[index] ? /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line) : null;
+    const heading = !mask[index] ? atxHeading(line, true) : null;
     if (heading) {
       if (current.lines.some((l) => l.trim() !== "")) sections.push(current);
-      const base = slugify(heading[1]!);
+      const base = slugify(heading.title);
       const n = seen.get(base) ?? 0;
       seen.set(base, n + 1);
       current = { id: n === 0 ? base : `${base}-${n}`, lines: [line] };
