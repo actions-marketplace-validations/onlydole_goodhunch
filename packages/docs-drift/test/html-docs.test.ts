@@ -197,11 +197,13 @@ describe("configurable doc globs, HTML edge cases, and asset parity", () => {
     ]);
   });
 
-  test("extracts all 6 showcase images and verifies parity on the real GoodHunch docs/index.html", () => {
+  test("extracts all 8 showcase images and verifies parity on the real GoodHunch docs/index.html", () => {
     const html = readFileSync(join(REPO_ROOT, "docs/index.html"), "utf8");
     const links = extractHtmlLinks(html);
     const localImages = new Set(links.filter((l) => l.isImage).map((l) => l.target));
     expect([...localImages].sort()).toEqual([
+      "assets/audit-log-after.png",
+      "assets/audit-log-before.png",
       "assets/cluster-settings-after.png",
       "assets/cluster-settings-before.png",
       "assets/deploy-form-after.png",
@@ -215,13 +217,13 @@ describe("configurable doc globs, HTML edge cases, and asset parity", () => {
     expect(sections.map((s) => s.heading)).toContain("Eleven cents across 364 unseen items");
     expect(extractHtmlText(html).split("\n").length).toBe(html.split("\n").length);
 
+    // The same manifest .github/workflows/docs-drift.yml passes to --asset-parity.
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, ".github/docs-drift-asset-parity.json"), "utf8")) as {
+      copies: AssetParityRule[];
+    };
+    expect(manifest.copies).toHaveLength(8);
     const repo = loadRepoSnapshot(REPO_ROOT);
-    const names = ["audit-log", "cluster-settings", "deploy-form", "overview"];
-    const rules: AssetParityRule[] = names.flatMap((name) => [
-      { source: `demo/ui-drift/repo/docs/img/${name}.png`, target: `docs/assets/${name}-before.png` },
-      { source: `demo/ui-drift/fresh/docs/img/${name}.png`, target: `docs/assets/${name}-after.png` },
-    ]);
-    const analysis = analyzeDeterministic("", repo, { assetParity: rules });
+    const analysis = analyzeDeterministic("", repo, { assetParity: manifest.copies });
     expect(analysis.findings.filter((f) => f.kind === "stale-copied-asset")).toEqual([]);
     expect(analysis.skippedHtmlDocs).toEqual([]);
   });

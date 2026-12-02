@@ -16,7 +16,7 @@ Total live Jev spend across all 364 items was **$0.1145**.
 
 We ran `packages/docs-drift` over 25 recent merged PRs from each of 8 repositories spanning Go, Rust, TypeScript, and Python. The sample covers `vitejs/vite`, `astral-sh/uv`, `cli/cli`, `fastapi/fastapi`, `aquasecurity/trivy`, `biomejs/biome`, `prometheus/prometheus`, and `pnpm/pnpm`.
 
-- **194 of 200 PRs stayed quiet** with 0 CLI errors, 0 fail-opens, 67 Jev calls, and 146,969 input tokens ($0.006173 total).
+- **194 of 200 PRs drew no Jev flag**, and 191 drew no flag, review, or deterministic finding, with 0 CLI errors, 0 fail-opens, 67 Jev calls, and 146,969 input tokens ($0.006173 total).
 - **Real catches included** `fastapi/fastapi#16737`, where dropping Python 3.10 left 10 translated docs citing 3.10, and `pnpm/pnpm#18624`, where moving dev tools to `aqua` left `pnpm/AGENTS.md` describing the old install flow.
 - **Scale bugs we found and fixed.** `astral-sh/uv#23496` updated `release = { requires-python = ">=3.14" }` inside a TOML dependency group, and `extractVersionChanges` matched it as a project-level requirement, causing 11 of the 26 total flags in one PR. Anchoring `requires-python` to top-level `[project]` tables fixed it, covered by `packages/docs-drift/test/version-extraction.test.ts`.
 - **Remaining scale limits.** `fastapi/fastapi#16737` fanned out across localized `docs/<lang>/` trees and hit the 25-candidate cap, dropping 39 translated copies. Large monorepos like `biomejs/biome` (7.1s p50) and `pnpm/pnpm` (6.7s p50) spent most of their wall time scanning the Markdown tree locally even when Jev made zero calls.
