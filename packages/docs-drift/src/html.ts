@@ -324,7 +324,7 @@ function extractCssImageUrls(css: string, sourceOffset: (k: number) => number, n
   return links;
 }
 
-function extractScriptAssetUrls(script: string, baseOffset: number, newlines: readonly number[]): DocLink[] {
+function extractScriptAssetUrls(script: string, sourceOffset: (k: number) => number, newlines: readonly number[]): DocLink[] {
   const links: DocLink[] = [];
   let i = 0;
   const n = script.length;
@@ -367,7 +367,7 @@ function extractScriptAssetUrls(script: string, baseOffset: number, newlines: re
       if (!dynamic && isLocalImageAsset(value)) {
         links.push({
           target: value.trim(),
-          line: lineAt(newlines, baseOffset + start),
+          line: lineAt(newlines, sourceOffset(start)),
           isImage: true,
         });
       }
@@ -401,8 +401,19 @@ interface ParsedAttr {
   readonly valueOffset: number;
 }
 
-function parseTagAttributes(html: string, attrStart: number, tagEnd: number): ParsedAttr[] {
+interface ParsedTag {
+  readonly attrs: readonly ParsedAttr[];
+  /** A `/` right before `>` that isn't the end of an unquoted value, as in `<svg/>` but not `<svg width=10/>`. */
+  readonly selfClosing: boolean;
+}
+
+function parseTagAttributes(html: string, attrStart: number, tagEnd: number): readonly ParsedAttr[] {
+  return parseTag(html, attrStart, tagEnd).attrs;
+}
+
+function parseTag(html: string, attrStart: number, tagEnd: number): ParsedTag {
   const attrs: ParsedAttr[] = [];
+  let unquotedEnd = -1;
   let i = attrStart;
   while (i < tagEnd) {
     while (i < tagEnd && /[\s/]/.test(html[i]!)) i++;
@@ -430,10 +441,11 @@ function parseTagAttributes(html: string, attrStart: number, tagEnd: number): Pa
       valueOffset = i;
       while (i < tagEnd && !/[\s>]/.test(html[i]!)) i++;
       value = html.slice(valueOffset, i);
+      unquotedEnd = i;
     }
     attrs.push({ name, value, valueOffset });
   }
-  return attrs;
+  return { attrs, selfClosing: tagEnd > attrStart && html[tagEnd - 1] === "/" && unquotedEnd !== tagEnd };
 }
 
 interface ClosingTag {
@@ -473,47 +485,181 @@ const FOREIGN_BREAKOUT_TAGS = new Set(
     " ",
   ),
 );
+const VOID_ELEMENTS = new Set("area base br col embed hr img input keygen link meta param source track wbr".split(" "));
+/** SVG elements whose content is HTML. */
+const SVG_HTML_INTEGRATION_POINTS = new Set(["foreignobject", "desc", "title"]);
+/** MathML elements whose start tags, other than mglyph and malignmark, are parsed as HTML. */
+const MATHML_TEXT_INTEGRATION_POINTS = new Set(["mi", "mo", "mn", "ms", "mtext"]);
 
-interface TagVisitor {
-  tag(name: string, attrStart: number, tagEnd: number): void;
-  rawText?(name: "style" | "script", bodyStart: number, bodyEnd: number): void;
+type Namespace = "html" | "svg" | "math";
+
+interface OpenElement {
+  readonly name: string;
+  readonly ns: Namespace;
+  /** Start tags right inside it parse as HTML, because it is an HTML element or an integration point. */
+  readonly htmlInside: boolean;
+  readonly mathText: boolean;
 }
 
 /**
- * Visits start tags the way a browser's tokenizer sees them. Comments, bogus comments, end tags,
- * CDATA sections, and the bodies of `<style>`, `<script>`, and text-only elements such as
- * `<textarea>` are never read as start tags. Style and script bodies go to `rawText` instead.
+ * The open elements that decide how markup inside svg and math parses, as a stack. Plain HTML outside
+ * any svg or math element isn't tracked. Inside one, every element is pushed, so an end tag such as
+ * `</foreignObject>` returns to the right namespace. Names are lowercase. A count per name lets an
+ * end tag with no open match skip the stack, so a run of stray end tags stays linear.
+ */
+class OpenElements {
+  private readonly stack: OpenElement[] = [];
+  private readonly counts = new Map<string, number>();
+
+  private get top(): OpenElement | undefined {
+    return this.stack.at(-1);
+  }
+
+  private push(element: OpenElement): void {
+    this.stack.push(element);
+    this.counts.set(element.name, (this.counts.get(element.name) ?? 0) + 1);
+  }
+
+  private pop(): OpenElement {
+    const element = this.stack.pop()!;
+    this.counts.set(element.name, this.counts.get(element.name)! - 1);
+    return element;
+  }
+
+  /** Pops foreign elements until the current node is an HTML element, an integration point, or none. */
+  private popForeign(): void {
+    while (this.top !== undefined && !this.top.htmlInside) this.pop();
+  }
+
+  /** `<![CDATA[` opens a CDATA section only when the current node is an svg or math element. */
+  cdataAllowed(): boolean {
+    return this.top !== undefined && this.top.ns !== "html";
+  }
+
+  /** The current node when it is an svg or math `style` or `script`, whose text is CSS or script. */
+  foreignRawText(): "style" | "script" | null {
+    const top = this.top;
+    return top !== undefined && top.ns !== "html" && (top.name === "style" || top.name === "script") ? top.name : null;
+  }
+
+  /**
+   * Reads a start tag and says whether it parses as HTML. In foreign content a breakout tag such as
+   * `<p>` first closes the foreign elements, and other tags stay foreign. Call `open` next unless the
+   * caller consumes the element whole.
+   */
+  start(name: string, attr: (name: string) => string | undefined): boolean {
+    const top = this.top;
+    if (top === undefined) return true;
+    if (top.htmlInside) return !(top.mathText && (name === "mglyph" || name === "malignmark"));
+    if (FOREIGN_BREAKOUT_TAGS.has(name) || (name === "font" && ["color", "face", "size"].some((a) => attr(a) !== undefined))) {
+      this.popForeign();
+      return true;
+    }
+    return false;
+  }
+
+  open(name: string, html: boolean, selfClosing: boolean, attr: (name: string) => string | undefined): void {
+    if (html) {
+      if (name === "svg" || name === "math") {
+        if (!selfClosing) this.push({ name, ns: name, htmlInside: false, mathText: false });
+      } else if (this.stack.length > 0 && !VOID_ELEMENTS.has(name)) {
+        this.push({ name, ns: "html", htmlInside: true, mathText: false });
+      }
+      return;
+    }
+    if (selfClosing) return;
+    const parent = this.top!;
+    const ns: Namespace = parent.ns === "math" && parent.name === "annotation-xml" && name === "svg" ? "svg" : parent.ns;
+    const mathText = ns === "math" && MATHML_TEXT_INTEGRATION_POINTS.has(name);
+    const htmlInside =
+      ns === "svg"
+        ? SVG_HTML_INTEGRATION_POINTS.has(name)
+        : mathText || (name === "annotation-xml" && /^(?:text\/html|application\/xhtml\+xml)$/i.test(attr("encoding") ?? ""));
+    this.push({ name, ns, htmlInside, mathText });
+  }
+
+  /** Applies an end tag. It closes the nearest open element with its name, and `</p>` or `</br>` breaks out of svg or math. */
+  end(name: string): void {
+    const top = this.top;
+    if (top === undefined) return;
+    if (top.ns !== "html" && (name === "p" || name === "br")) {
+      this.popForeign();
+      return;
+    }
+    if ((this.counts.get(name) ?? 0) === 0) return;
+    while (this.pop().name !== name);
+  }
+}
+
+/** Lazily parses a start tag, so only the tags that need attributes pay for them. */
+function lazyTag(html: string, attrStart: number, tagEnd: number): { readonly tag: () => ParsedTag; readonly attr: (name: string) => string | undefined } {
+  let parsed: ParsedTag | null = null;
+  const tag = () => (parsed ??= parseTag(html, attrStart, tagEnd));
+  return {
+    tag,
+    attr: (name) => {
+      const found = tag().attrs.find((a) => a.name === name);
+      return found === undefined ? undefined : decodeUrl(found.value);
+    },
+  };
+}
+
+interface TagVisitor {
+  tag(name: string, attrStart: number, tagEnd: number): void;
+  /**
+   * Text that holds CSS or script. HTML `<style>` and `<script>` bodies are raw text, so `decode` is
+   * false. The text of an svg or math `style` or `script` element decodes character references, and
+   * it arrives in pieces split by the tags and comments inside it.
+   */
+  rawText?(name: "style" | "script", bodyStart: number, bodyEnd: number, decode: boolean): void;
+}
+
+/**
+ * Visits start tags the way a browser's tokenizer and tree builder see them. Comments, bogus
+ * comments, end tags, CDATA sections, and the bodies of `<style>`, `<script>`, and text-only HTML
+ * elements such as `<textarea>` are never read as start tags.
  *
- * `<![CDATA[` is a CDATA section only inside svg or math, where it ends at `]]>`. Elsewhere it is a
- * bogus comment that ends at the first `>`. Foreign content is tracked as a depth of open svg and
- * math elements that an HTML breakout tag such as `<p>` resets, which leaves out integration points
- * such as `<foreignObject>`. Everything after `<plaintext>` is text.
+ * Inside svg and math a stack of open elements tracks the namespace. `<![CDATA[` opens a CDATA
+ * section only when the current node is an svg or math element. Under an HTML element, including one
+ * in an integration point such as `<foreignObject>`, it is a bogus comment that ends at the first `>`.
+ * Text-only and raw text rules, and `<plaintext>`, apply only to HTML elements, so `<svg><title>`
+ * holds markup and `<svg><plaintext>` is an ordinary element.
  */
 function walkTags(content: string, visit: TagVisitor): void {
   const findClose = closingTagFinder(content);
+  const open = new OpenElements();
   const n = content.length;
-  let foreignDepth = 0;
+  let textStart = 0;
+  /** Hands the text since the last token to `rawText` when it sits in a foreign style or script. */
+  const flushText = (end: number) => {
+    const name = open.foreignRawText();
+    if (name !== null && end > textStart) visit.rawText?.(name, textStart, end, true);
+    textStart = end;
+  };
   let i = 0;
   while (i < n) {
     const lt = content.indexOf("<", i);
     if (lt === -1) break;
+    flushText(lt);
     i = lt;
 
     if (content.startsWith("<!--", i)) {
       const end = content.indexOf("-->", i + 4);
-      i = end === -1 ? n : end + 3;
+      i = textStart = end === -1 ? n : end + 3;
       continue;
     }
-    if (foreignDepth > 0 && content.startsWith("<![CDATA[", i)) {
+    if (open.cdataAllowed() && content.startsWith("<![CDATA[", i)) {
       const end = content.indexOf("]]>", i + 9);
-      i = end === -1 ? n : end + 3;
+      const name = open.foreignRawText();
+      if (name !== null) visit.rawText?.(name, i + 9, end === -1 ? n : end, false);
+      i = textStart = end === -1 ? n : end + 3;
       continue;
     }
     const next = content[i + 1];
     if (next === "!" || next === "?") {
-      // A doctype, a bogus comment, or CDATA outside foreign content. Each ends at the first >.
+      // A doctype, a bogus comment, or CDATA under an HTML element. Each ends at the first >.
       const gt = content.indexOf(">", i + 2);
-      i = gt === -1 ? n : gt + 1;
+      i = textStart = gt === -1 ? n : gt + 1;
       continue;
     }
     if (next === "/") {
@@ -521,13 +667,11 @@ function walkTags(content: string, visit: TagVisitor): void {
       if (endMatch === null) {
         // `</>` is dropped, and `</` before anything but a letter starts a bogus comment.
         const gt = content.indexOf(">", i + 2);
-        i = gt === -1 ? n : gt + 1;
+        i = textStart = gt === -1 ? n : gt + 1;
         continue;
       }
-      const endName = endMatch[1]!.toLowerCase();
-      if (endName === "svg" || endName === "math") foreignDepth = Math.max(0, foreignDepth - 1);
-      else if (endName === "p" || endName === "br") foreignDepth = 0;
-      i = findTagEnd(content, i) + 1;
+      open.end(endMatch[1]!.toLowerCase());
+      i = textStart = findTagEnd(content, i) + 1;
       continue;
     }
 
@@ -539,21 +683,22 @@ function walkTags(content: string, visit: TagVisitor): void {
     const name = nameMatch[1]!.toLowerCase();
     const tagEnd = findTagEnd(content, i);
     const attrStart = i + 1 + nameMatch[1]!.length;
+    const lazy = lazyTag(content, attrStart, tagEnd);
+    const html = open.start(name, lazy.attr);
 
-    if (foreignDepth > 0 && FOREIGN_BREAKOUT_TAGS.has(name)) foreignDepth = 0;
-    if (name === "plaintext" && foreignDepth === 0) break;
-    if ((name === "svg" || name === "math") && content[tagEnd - 1] !== "/") foreignDepth++;
-
-    if (name === "style" || name === "script" || TEXT_ONLY_TAGS.has(name)) {
+    if (html && name === "plaintext") return;
+    if (html && (name === "style" || name === "script" || TEXT_ONLY_TAGS.has(name))) {
       const closing = findClose(name, tagEnd + 1);
-      if (name === "style" || name === "script") visit.rawText?.(name, tagEnd + 1, closing?.closeStart ?? n);
-      i = closing?.closeEnd ?? n;
+      if (name === "style" || name === "script") visit.rawText?.(name, tagEnd + 1, closing?.closeStart ?? n, false);
+      i = textStart = closing?.closeEnd ?? n;
       continue;
     }
 
+    open.open(name, html, lazy.tag().selfClosing, lazy.attr);
     visit.tag(name, attrStart, tagEnd);
-    i = tagEnd + 1;
+    i = textStart = tagEnd + 1;
   }
+  flushText(n);
 }
 
 function hasGeneratorMeta(head: string): boolean {
@@ -580,14 +725,14 @@ export function extractHtmlLinks(content: string): DocLink[] {
   const rawLinks: DocLink[] = [];
 
   walkTags(content, {
-    rawText(name, bodyStart, bodyEnd) {
-      // Style and script bodies are raw text, so character references in them are not decoded.
-      const body = content.slice(bodyStart, bodyEnd);
-      rawLinks.push(
-        ...(name === "style"
-          ? extractCssImageUrls(body, (k) => bodyStart + k, newlines)
-          : extractScriptAssetUrls(body, bodyStart, newlines)),
-      );
+    rawText(name, bodyStart, bodyEnd, decode) {
+      // HTML style and script bodies are raw text, so character references in them stay as written.
+      // An svg or math style or script holds ordinary text, whose references decode.
+      const raw = content.slice(bodyStart, bodyEnd);
+      const decoded = decode ? decodeReferences(raw, bodyStart, "text", false) : null;
+      const body = decoded?.text ?? raw;
+      const sourceOffset = decoded === null ? (k: number) => bodyStart + k : (k: number) => decoded.offsets[k]!;
+      rawLinks.push(...(name === "style" ? extractCssImageUrls(body, sourceOffset, newlines) : extractScriptAssetUrls(body, sourceOffset, newlines)));
     },
     tag(tag, attrStart, tagEnd) {
       for (const attr of parseTagAttributes(content, attrStart, tagEnd)) {
@@ -680,6 +825,7 @@ function stripTagsPreserveLines(fragment: string): string {
  */
 export function extractHtmlText(content: string): string {
   const findClose = closingTagFinder(content);
+  const open = new OpenElements();
   const parts: string[] = [];
   let i = 0;
   const n = content.length;
@@ -707,6 +853,15 @@ export function extractHtmlText(content: string): string {
       continue;
     }
 
+    if (open.cdataAllowed() && content.startsWith("<![CDATA[", i)) {
+      // A CDATA section in svg or math is text that never holds a heading. It keeps only its line breaks.
+      const end = content.indexOf("]]>", i + 9);
+      const endIdx = end === -1 ? n : end + 3;
+      parts.push(newlinesOnly(content.slice(i, endIdx)));
+      i = endIdx;
+      continue;
+    }
+
     const nameMatch = TAG_NAME_RE.exec(content.slice(i, i + 64));
     if (nameMatch === null && !/^<[/!?]/.test(content.slice(i, i + 2))) {
       // A bare "<" in text, as in "a < b", is text. Reading it as a tag could swallow the page.
@@ -719,6 +874,8 @@ export function extractHtmlText(content: string): string {
       // attribute values, so it ends where a start tag would.
       const gt = content[i + 1] === "/" ? findTagEnd(content, i) : content.indexOf(">", i + 2);
       const tagEnd = gt === -1 ? n - 1 : gt;
+      const endName = content[i + 1] === "/" ? END_TAG_NAME_RE.exec(content.slice(i, i + 64)) : null;
+      if (endName !== null) open.end(endName[1]!.toLowerCase());
       const raw = content.slice(i, tagEnd + 1);
       parts.push(raw.includes("\n") ? newlinesOnly(raw) : " ");
       i = tagEnd + 1;
@@ -727,8 +884,10 @@ export function extractHtmlText(content: string): string {
 
     const tag = nameMatch[1]!.toLowerCase();
     const tagEnd = findTagEnd(content, i);
+    const lazy = lazyTag(content, i + 1 + nameMatch[1]!.length, tagEnd);
+    const html = open.start(tag, lazy.attr);
 
-    if (tag === "plaintext") {
+    if (html && tag === "plaintext") {
       // Everything after <plaintext> is literal text, with no tags and no character references.
       const rawTag = content.slice(i, tagEnd + 1);
       parts.push(rawTag.includes("\n") ? newlinesOnly(rawTag) : " ", content.slice(tagEnd + 1));
@@ -793,6 +952,7 @@ export function extractHtmlText(content: string): string {
       }
     }
 
+    open.open(tag, html, lazy.tag().selfClosing, lazy.attr);
     const rawTag = content.slice(i, tagEnd + 1);
     parts.push(rawTag.includes("\n") ? newlinesOnly(rawTag) : " ");
     i = tagEnd + 1;
