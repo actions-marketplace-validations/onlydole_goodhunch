@@ -505,7 +505,11 @@ jobs:
             if [ -n "$glob" ]; then args+=("--doc-glob=$glob"); fi
           done <<< "$DOCS_DRIFT_DOC_GLOBS"
           # prepare wrote this file from the base branch tip, not from the PR.
-          if [ -f "$bundle/asset-parity.json" ]; then args+=(--asset-parity "$bundle/asset-parity.json"); fi
+          if [ -f "$bundle/asset-parity.json" ]; then
+            args+=(--asset-parity "$bundle/asset-parity.json")
+          elif [ -n "$DOCS_DRIFT_ASSET_PARITY" ]; then
+            args+=(--asset-parity-skipped missing-from-base)
+          fi
           if [ -n "$LOW" ]; then args+=("--low=$LOW"); fi
           if [ -n "$HIGH" ]; then args+=("--high=$HIGH"); fi
           if [ -d "$bundle/captures" ]; then

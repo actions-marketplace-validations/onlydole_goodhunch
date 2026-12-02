@@ -158,6 +158,12 @@ jobs:
           fi
           tool/.github/scripts/docs-drift-diff.sh pr "$base_tip" "$HEAD_SHA" "$DOCS_DRIFT_EXCLUDE" "$bundle/pr.diff"
           echo "diff_sha256=$(sha256sum "$bundle/pr.diff" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # Parity rules come from the base branch tip, the commit the diff is built against, and
+          # never from the PR. The copies themselves are still read from the PR head in tree.tar.
+          parity=.github/docs-drift-asset-parity.json
+          if [ "$(git -C pr cat-file -t "${base_tip}:${parity}" 2>/dev/null)" = "blob" ]; then
+            git -C pr cat-file blob "${base_tip}:${parity}" > "$bundle/asset-parity.json"
+          fi
           git -C pr ls-tree -r -z HEAD | while IFS= read -r -d '' entry; do
             case "$entry" in 100644\ *|100755\ *) printf '%s\0' "${entry#*$'\t'}" ;; esac
           done > "$RUNNER_TEMP/files.list"
@@ -328,6 +334,12 @@ jobs:
             --json "$out/report.json" --markdown "$out/report.md" --check-run "$out/check-run.json")
           if [ -d "$bundle/captures" ]; then
             args+=(--fresh "$bundle/captures" --overlays "$out/overlays" --png)
+          fi
+          # prepare wrote this file from the base branch tip, not from the PR.
+          if [ -f "$bundle/asset-parity.json" ]; then
+            args+=(--asset-parity "$bundle/asset-parity.json")
+          else
+            args+=(--asset-parity-skipped missing-from-base)
           fi
           stop="$(openssl rand -hex 16)"
           echo "::stop-commands::${stop}"

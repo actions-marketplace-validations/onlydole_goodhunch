@@ -1,11 +1,18 @@
 #!/usr/bin/env bun
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createLiveJevRunner, type JevRunner } from "@goodhunch/core";
 import { writeVisualArtifacts } from "./artifacts.ts";
-import { DEFAULT_THRESHOLDS, runDocsDrift, type DocsDriftReport, type RunMode } from "./pipeline.ts";
+import {
+  ASSET_PARITY_SKIP_REASONS,
+  DEFAULT_THRESHOLDS,
+  runDocsDrift,
+  type AssetParitySkipReason,
+  type DocsDriftReport,
+  type RunMode,
+} from "./pipeline.ts";
 import { parseUnifiedDiff, type FileDiff } from "./diff.ts";
 import { excludePaths, isExcluded, loadRepoSnapshot } from "./repo.ts";
 import { DEFAULT_FIXTURES_DIR, formatReplay, loadFixtureCase, loadFixtureCases, runReplay } from "./replay.ts";
@@ -13,7 +20,7 @@ import { renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
 import { createDocsDriftStubRunner } from "./stub.ts";
 import { evaluateTextDrift, type Thresholds } from "./text-drift.ts";
 import { evaluateVisualDrift } from "./visual-drift.ts";
-import { analyzeDeterministic, type AssetParityRule } from "./deterministic.ts";
+import { analyzeDeterministic, normalizeRepoRelPath, type AssetParityRule } from "./deterministic.ts";
 
 const USAGE = `docs-drift: PR docs, AGENTS.md, and screenshot drift detector on TypeSafe AI's Jev
 
@@ -46,6 +53,9 @@ Options
   --exclude <path>       ignore files under a repo-relative path, repeatable
   --doc-glob <glob>      extra repo-relative doc glob (e.g. site/**/*.html), repeatable
   --asset-parity <file>  JSON manifest declaring copied doc assets to verify by SHA-256
+  --asset-parity-skipped <reason>
+                         parity was configured but has no trusted manifest, missing-from-base
+                         or unverified-base, so the report says it wasn't checked
   --max-html-docs <n>    cap HTML docs scanned (default 50), generated and minified HTML is skipped
   --concurrency <n>      parallel Jev calls (default 8)
 `;
@@ -116,7 +126,19 @@ function shouldFail(report: DocsDriftReport, level: string): boolean {
   throw new UsageError(`--fail-on must be never, error, or flag, got ${level}`);
 }
 
+/** Same limit the workflows and action apply before they copy a manifest out of git. */
+export const MAX_ASSET_PARITY_MANIFEST_BYTES = 1_048_576;
+
 function loadAssetParityManifest(filePath: string): AssetParityRule[] {
+  let size: number;
+  try {
+    size = statSync(filePath).size;
+  } catch (err) {
+    throw new UsageError(`--asset-parity file ${filePath} can't be read: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (size > MAX_ASSET_PARITY_MANIFEST_BYTES) {
+    throw new UsageError(`--asset-parity file ${filePath} is ${size} bytes, over the ${MAX_ASSET_PARITY_MANIFEST_BYTES}-byte limit`);
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
@@ -142,15 +164,25 @@ function loadAssetParityManifest(filePath: string): AssetParityRule[] {
       throw new UsageError(`--asset-parity entry in ${filePath} must have string source and target fields`);
     }
     for (const path of [(entry as { source: string }).source, (entry as { target: string }).target]) {
-      // The analyzer skips paths it can't resolve inside the repo. Reject them here instead, so a
-      // typo can't quietly turn a parity rule off.
-      if (path.trim() === "" || /^[\\/]|^[a-z]:/i.test(path) || path.split(/[\\/]/).includes("..")) {
-        throw new UsageError(`--asset-parity path ${JSON.stringify(path)} in ${filePath} must be repo-relative without .. segments`);
+      // The analyzer runs the same check, so a path accepted here is a path it will read.
+      if (normalizeRepoRelPath(path) === null) {
+        throw new UsageError(
+          `--asset-parity path ${JSON.stringify(path)} in ${filePath} must be repo-relative, without .. segments or empty segments`,
+        );
       }
     }
     rules.push({ source: (entry as { source: string }).source, target: (entry as { target: string }).target });
   }
   return rules;
+}
+
+function paritySkipReason(value: string | undefined, hasManifest: boolean): AssetParitySkipReason | undefined {
+  if (value === undefined) return undefined;
+  if (hasManifest) throw new UsageError("--asset-parity-skipped can't be combined with --asset-parity");
+  if (!(ASSET_PARITY_SKIP_REASONS as readonly string[]).includes(value)) {
+    throw new UsageError(`--asset-parity-skipped must be ${ASSET_PARITY_SKIP_REASONS.join(" or ")}, got ${value}`);
+  }
+  return value as AssetParitySkipReason;
 }
 
 async function commandCheck(argv: string[]): Promise<number> {
@@ -175,6 +207,7 @@ async function commandCheck(argv: string[]): Promise<number> {
       exclude: { type: "string", multiple: true },
       "doc-glob": { type: "string", multiple: true },
       "asset-parity": { type: "string" },
+      "asset-parity-skipped": { type: "string" },
       "max-html-docs": { type: "string" },
       "fail-on": { type: "string", default: "never" },
       "max-candidates": { type: "string" },
@@ -204,6 +237,7 @@ async function commandCheck(argv: string[]): Promise<number> {
   const exclude = values.exclude ?? [];
   const docGlobs = values["doc-glob"];
   const assetParity = values["asset-parity"] !== undefined ? loadAssetParityManifest(resolve(values["asset-parity"])) : undefined;
+  const assetParitySkipped = paritySkipReason(values["asset-parity-skipped"], assetParity !== undefined);
   const report = await runDocsDrift({
     diff: exclude.length === 0 ? diff : excludeFromDiff(parseUnifiedDiff(diff), exclude),
     repo: excludePaths(loadRepoSnapshot(repoDir), exclude),
@@ -212,6 +246,7 @@ async function commandCheck(argv: string[]): Promise<number> {
     ...(freshCaptures !== undefined ? { freshCaptures } : {}),
     ...(docGlobs !== undefined && docGlobs.length > 0 ? { docGlobs } : {}),
     ...(assetParity !== undefined ? { assetParity } : {}),
+    ...(assetParitySkipped !== undefined ? { assetParitySkipped } : {}),
     ...(values["max-html-docs"] !== undefined ? { maxHtmlDocs: wholeNumber(values["max-html-docs"], "max-html-docs") } : {}),
     thresholds: thresholdsFrom(values),
     xray: values.xray === true,

@@ -8,10 +8,13 @@ export interface RepoSnapshot {
   isDirectory(path: string): boolean;
   readText(path: string): string | undefined;
   readBytes(path: string): Uint8Array | undefined;
+  /** Symbolic links the snapshot left out, so callers can report docs it never read. */
+  listSymlinks?(): readonly string[];
 }
 
 const SKIP_DIRS = new Set([".git", "node_modules", "dist", "coverage", ".next", "target", "vendor", ".venv"]);
-const MAX_TEXT_BYTES = 2_000_000;
+/** readText returns undefined for files larger than this, and for files with a NUL byte. */
+export const MAX_TEXT_BYTES = 2_000_000;
 const SOURCE_OR_DOC_FILE_RE = /\.(?:go|rs|py|md|mdx|sh|bash|zsh|tsx?)$/i;
 
 function isGeneratedRootBuildDir(dir: string): boolean {
@@ -28,6 +31,7 @@ export function loadRepoSnapshot(root: string): RepoSnapshot {
     throw new Error(`Repository root ${root} is not a directory`);
   }
   const files: string[] = [];
+  const symlinks: string[] = [];
   const dirs = new Set<string>([""]);
   const walk = (dir: string, depth: number) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -39,16 +43,20 @@ export function loadRepoSnapshot(root: string): RepoSnapshot {
         walk(full, depth + 1);
       } else if (entry.isFile()) {
         files.push(relative(root, join(dir, entry.name)).split(sep).join("/"));
+      } else if (entry.isSymbolicLink()) {
+        symlinks.push(relative(root, join(dir, entry.name)).split(sep).join("/"));
       }
     }
   };
   walk(root, 0);
   files.sort();
+  symlinks.sort();
   const fileSet = new Set(files);
   const textCache = new Map<string, string | undefined>();
 
   return {
     listFiles: () => files,
+    listSymlinks: () => symlinks,
     exists: (path) => fileSet.has(path) || dirs.has(path.replace(/\/+$/, "")),
     isDirectory: (path) => dirs.has(path.replace(/\/+$/, "")),
     readText(path) {
@@ -96,8 +104,10 @@ export function isExcluded(path: string, prefixes: readonly string[]): boolean {
 export function excludePaths(repo: RepoSnapshot, prefixes: readonly string[]): RepoSnapshot {
   if (prefixes.length === 0) return repo;
   const files = repo.listFiles().filter((f) => !isExcluded(f, prefixes));
+  const symlinks = (repo.listSymlinks?.() ?? []).filter((f) => !isExcluded(f, prefixes));
   return {
     listFiles: () => files,
+    listSymlinks: () => symlinks,
     exists: (path) => !isExcluded(path, prefixes) && repo.exists(path),
     isDirectory: (path) => !isExcluded(path, prefixes) && repo.isDirectory(path),
     readText: (path) => (isExcluded(path, prefixes) ? undefined : repo.readText(path)),

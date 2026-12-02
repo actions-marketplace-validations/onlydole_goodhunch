@@ -46,8 +46,11 @@ inputs:
   asset-parity:
     description: >-
       Repo-relative path of a JSON manifest that lists copied doc assets, as {"copies": [{"source",
-      "target"}]}. The action reads it from the base commit, so a pull request can't edit or delete
-      its own parity rules. Each pair must match by SHA-256 at the pull request head.
+      "target"}]}. The action reads it from a trusted base commit, so a pull request can't edit or
+      delete its own parity rules. That commit is the event's base SHA on pull_request and
+      merge_group events, and otherwise the base input when HEAD is a merge commit. Each pair must
+      match by SHA-256 at the pull request head. When no trusted manifest is found, the report says
+      parity wasn't checked.
     required: false
     default: ""
   fail-on:
@@ -93,6 +96,7 @@ runs:
         EXCLUDE: ${{ inputs.exclude }}
         DOC_GLOBS: ${{ inputs.doc-globs }}
         ASSET_PARITY: ${{ inputs.asset-parity }}
+        EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         FAIL_ON: ${{ inputs.fail-on }}
       run: |
         set -euo pipefail
@@ -148,12 +152,12 @@ runs:
           esac
           args+=("--doc-glob=$glob")
         done <<< "${DOC_GLOBS:-}"
-        # Parity rules come from the base commit, never from the checkout. The pull request controls
-        # the checkout, so reading the manifest there would let a PR delete or loosen the rules that
-        # check its own copies. The source and target files themselves are still read at the PR head.
-        # A PR can still edit a pull_request workflow that calls this action, so require this check
-        # in branch protection, or run the same manifest in the reusable stage 2 workflow, which
-        # always runs from the default branch.
+        # Parity rules come from a trusted base commit, never from the checkout. The pull request
+        # controls the checkout, so reading the manifest there would let a PR delete or loosen the
+        # rules that check its own copies. The source and target files themselves are still read at
+        # the PR head. A PR can still edit a pull_request workflow that calls this action, so require
+        # this check in branch protection, or run the same manifest in the reusable stage 2
+        # workflow, which always runs from the default branch.
         if [ -n "${ASSET_PARITY:-}" ]; then
           case "$ASSET_PARITY" in
             *$'\n'* | *$'\r'* | /* | -* | :* | .. | ../* | */.. | */../*)
@@ -161,15 +165,31 @@ runs:
               exit 2
               ;;
           esac
-          if [ "$(git -C "$checkout" cat-file -t "${base_sha}:${ASSET_PARITY}" 2> /dev/null)" = "blob" ]; then
-            if [ "$(git -C "$checkout" cat-file -s "${base_sha}:${ASSET_PARITY}")" -gt 1048576 ]; then
+          # The event's base SHA is set by GitHub, not the PR. Without one, the base input is only
+          # trusted when HEAD is a merge commit, like the one actions/checkout makes on
+          # pull_request. On a plain head checkout, HEAD^1 is a commit the PR owns.
+          manifest_base=""
+          if [ -n "${EVENT_BASE_SHA:-}" ]; then
+            if [[ "$EVENT_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+              git -C "$checkout" cat-file -e "${EVENT_BASE_SHA}^{commit}" 2> /dev/null; then
+              manifest_base="$EVENT_BASE_SHA"
+            fi
+          elif git -C "$checkout" rev-parse --verify --quiet "HEAD^2^{commit}" > /dev/null; then
+            manifest_base="$base_sha"
+          fi
+          if [ -z "$manifest_base" ]; then
+            echo "::warning title=docs-drift::No trusted base commit to read the asset-parity manifest from, so parity isn't checked. Check out with fetch-depth 0, or check out the pull_request merge commit."
+            args+=(--asset-parity-skipped unverified-base)
+          elif [ "$(git -C "$checkout" cat-file -t "${manifest_base}:${ASSET_PARITY}" 2> /dev/null)" = "blob" ]; then
+            if [ "$(git -C "$checkout" cat-file -s "${manifest_base}:${ASSET_PARITY}")" -gt 1048576 ]; then
               echo "::error title=docs-drift::The asset-parity manifest is over 1 MB."
               exit 2
             fi
-            git -C "$checkout" cat-file blob "${base_sha}:${ASSET_PARITY}" > "$out/asset-parity.json"
+            git -C "$checkout" cat-file blob "${manifest_base}:${ASSET_PARITY}" > "$out/asset-parity.json"
             args+=(--asset-parity "$out/asset-parity.json")
           else
-            echo "::notice title=docs-drift::The asset-parity manifest isn't in the base commit yet, so parity checks start after it merges."
+            echo "::notice title=docs-drift::The asset-parity manifest isn't in the base commit, so parity isn't checked. A new or renamed manifest takes effect after it merges."
+            args+=(--asset-parity-skipped missing-from-base)
           fi
         fi
         # Bun runs from the pinned tool directory, so it never loads a bunfig.toml or .env file

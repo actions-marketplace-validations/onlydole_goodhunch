@@ -117,13 +117,20 @@ export interface DeterministicAnalysis {
   readonly droppedCandidates: readonly string[];
   readonly findings: readonly DeterministicFinding[];
   readonly screenshots: readonly ScreenshotRef[];
-  /** HTML docs left out of the scan as generated or minified output, or past `maxHtmlDocs`. */
-  readonly skippedHtmlDocs: readonly SkippedHtmlDoc[];
+  /**
+   * Docs left out of the scan, each with a reason. HTML is skipped as generated or minified
+   * output, as too large, or past `maxHtmlDocs`. Any doc is skipped when the snapshot can't read
+   * it as text, and a symlinked doc is never followed.
+   */
+  readonly skippedDocs: readonly SkippedDoc[];
 }
 
-export interface SkippedHtmlDoc {
+/** Why a doc wasn't scanned. `unreadable` means over 2 MB or binary, and `symlink` a symbolic link. */
+export type DocSkipReason = HtmlSkipReason | "unreadable" | "symlink";
+
+export interface SkippedDoc {
   readonly path: string;
-  readonly reason: HtmlSkipReason;
+  readonly reason: DocSkipReason;
 }
 
 export interface DeterministicOptions {
@@ -579,7 +586,7 @@ export function analyzeDeterministic(
   // Generated or minified HTML, such as a checked-in API reference, can hold thousands of pages.
   // Skip those files, cap the rest, and list every skipped file in the report.
   const maxHtmlDocs = options.maxHtmlDocs ?? DEFAULT_MAX_HTML_DOCS;
-  const skippedHtmlDocs: SkippedHtmlDoc[] = [];
+  const skippedDocs: SkippedDoc[] = [];
   const htmlRaw = new Map<string, string>();
   const htmlOrder = docs
     .filter(isHtmlDocPath)
@@ -588,18 +595,23 @@ export function analyzeDeterministic(
     const raw = repo.readText(doc);
     if (raw === undefined) continue;
     const reason = htmlFloodReason(raw);
-    if (reason !== null) skippedHtmlDocs.push({ path: doc, reason });
-    else if (htmlRaw.size >= maxHtmlDocs) skippedHtmlDocs.push({ path: doc, reason: "cap" });
+    if (reason !== null) skippedDocs.push({ path: doc, reason });
+    else if (htmlRaw.size >= maxHtmlDocs) skippedDocs.push({ path: doc, reason: "cap" });
     else htmlRaw.set(doc, raw);
   }
-  skippedHtmlDocs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   for (const doc of docs) {
     const raw = isHtmlDocPath(doc) ? htmlRaw.get(doc) : repo.readText(doc);
     if (raw !== undefined) {
       rawDocText.set(doc, raw);
       docText.set(doc, isHtmlDocPath(doc) ? extractHtmlText(raw) : raw);
+    } else if (repo.readText(doc) === undefined) {
+      skippedDocs.push({ path: doc, reason: "unreadable" });
     }
   }
+  for (const link of repo.listSymlinks?.() ?? []) {
+    if (isDoc(link)) skippedDocs.push({ path: link, reason: "symlink" });
+  }
+  skippedDocs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
   const findings: DeterministicFinding[] = [];
   const candidates: DocCandidate[] = [];
@@ -1011,16 +1023,39 @@ export function analyzeDeterministic(
     }
   }
 
+  // Several rules can share a source, so each file is read and hashed once.
+  const shaByPath = new Map<string, string | null>();
+  const sha256Of = (path: string): string | null => {
+    let sha = shaByPath.get(path);
+    if (sha === undefined) {
+      const bytes = repo.readBytes(path);
+      sha = bytes === undefined ? null : sha256Hex(bytes);
+      shaByPath.set(path, sha);
+    }
+    return sha;
+  };
   for (const rule of options.assetParity ?? []) {
     const source = normalizeRepoRelPath(rule.source);
     const target = normalizeRepoRelPath(rule.target);
-    if (source === null || target === null) continue;
+    if (source === null || target === null) {
+      // The CLI rejects these with the same check. A programmatic caller still gets a finding,
+      // so a bad rule never turns a parity check off without a trace.
+      findings.push({
+        kind: "stale-copied-asset",
+        severity: "error",
+        doc: null,
+        line: null,
+        subject: target ?? rule.target,
+        context: { source: rule.source, reason: "invalid-rule" },
+      });
+      continue;
+    }
     const ref = firstImageRefByPath.get(target);
     const doc = ref?.doc ?? target;
     const line = ref?.line ?? null;
-    const sourceBytes = repo.readBytes(source);
-    const targetBytes = repo.readBytes(target);
-    if (sourceBytes === undefined) {
+    const sourceSha256 = sha256Of(source);
+    const targetSha256 = sha256Of(target);
+    if (sourceSha256 === null) {
       findings.push({
         kind: "stale-copied-asset",
         severity: "error",
@@ -1031,7 +1066,7 @@ export function analyzeDeterministic(
       });
       continue;
     }
-    if (targetBytes === undefined) {
+    if (targetSha256 === null) {
       findings.push({
         kind: "stale-copied-asset",
         severity: "error",
@@ -1042,8 +1077,6 @@ export function analyzeDeterministic(
       });
       continue;
     }
-    const sourceSha256 = sha256Hex(sourceBytes);
-    const targetSha256 = sha256Hex(targetBytes);
     if (sourceSha256 !== targetSha256) {
       findings.push({
         kind: "stale-copied-asset",
@@ -1080,7 +1113,7 @@ export function analyzeDeterministic(
     droppedCandidates,
     findings,
     screenshots,
-    skippedHtmlDocs,
+    skippedDocs,
   };
 }
 
@@ -1120,9 +1153,14 @@ function findRemovedMatch(
   return null;
 }
 
-function normalizeRepoRelPath(path: string): string | null {
+/**
+ * The one check for asset parity paths, shared by the CLI and the analyzer. Returns the
+ * normalized repo-relative path, or null for an empty, absolute, drive-letter, or `..` path, or
+ * one with an empty or `.` segment such as `demo//capture.png`.
+ */
+export function normalizeRepoRelPath(path: string): string | null {
   const clean = path.trim().replace(/\\/g, "/").replace(/^\.\//, "");
-  if (clean === "" || clean.startsWith("/")) return null;
+  if (clean === "" || clean.startsWith("/") || /^[a-z]:/i.test(clean)) return null;
   const parts = clean.split("/");
   if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
   return parts.join("/");

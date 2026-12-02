@@ -60,6 +60,8 @@ jobs:
           if [ "$(git cat-file -t "HEAD^1:$manifest" 2> /dev/null)" = "blob" ]; then
             git cat-file blob "HEAD^1:$manifest" > "$out/asset-parity.json"
             parity=(--asset-parity "$out/asset-parity.json")
+          else
+            parity=(--asset-parity-skipped missing-from-base)
           fi
           bun packages/docs-drift/src/cli.ts check --deterministic-only --repo . --base "HEAD^1" \
             --exclude packages/docs-drift/fixtures ${parity[@]+"${parity[@]}"} \

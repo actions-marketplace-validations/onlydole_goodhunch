@@ -88,9 +88,9 @@ docs-drift reads `.html` and `.htm` files under `docs/`, such as a GitHub Pages 
 bun packages/docs-drift/src/cli.ts replay --stub --fixtures packages/docs-drift/fixtures/html-cases
 ```
 
-A site often copies screenshots out of the place they're captured, and a stale copy looks fine to every other check. `--asset-parity <file>` takes a JSON manifest of those copies, `{"copies": [{"source": "...", "target": "..."}]}`, and reports a `stale-copied-asset` error when a target's SHA-256 differs from its source or either file is missing. This repository's manifest is [`.github/docs-drift-asset-parity.json`](../../.github/docs-drift-asset-parity.json). In CI, read the manifest from the base commit rather than the PR, so a PR can't delete or loosen the rules that check its own copies. The action and the reusable workflow both do that.
+A site often copies screenshots out of the place they're captured, and a stale copy looks fine to every other check. `--asset-parity <file>` takes a JSON manifest of those copies, `{"copies": [{"source": "...", "target": "..."}]}`, and reports a `stale-copied-asset` error when a target's SHA-256 differs from its source or either file is missing. This repository's manifest is [`.github/docs-drift-asset-parity.json`](../../.github/docs-drift-asset-parity.json). In CI, read the manifest from the base commit rather than the PR, so a PR can't delete or loosen the rules that check its own copies. The action and the reusable workflow both do that. When parity is configured but no trusted manifest exists, pass `--asset-parity-skipped missing-from-base` or `--asset-parity-skipped unverified-base`, and the report says parity wasn't checked instead of reading like a clean run.
 
-Checked-in generated HTML, such as an API reference, could flood a run with thousands of pages. docs-drift skips HTML that a site generator marked with `<meta name="generator">`, minified HTML whose average line runs past 500 characters, and HTML over 1 MB. It then scans at most 50 HTML docs, docs the PR changed first, and `--max-html-docs` changes that cap. Every skipped file shows in the report under **Skipped HTML docs**.
+Checked-in generated HTML, such as an API reference, could flood a run with thousands of pages. docs-drift skips HTML that a site generator marked with `<meta name="generator">`, minified HTML whose average line runs past 500 characters, and HTML over 1 MB. It then scans at most 50 HTML docs, docs the PR changed first, and `--max-html-docs` changes that cap. Docs it can't read as text and symlinked docs are skipped too. Every skipped file shows in the report under **Skipped docs**, and a check run with skipped docs is neutral rather than success.
 
 ## Run it in CI
 
@@ -133,6 +133,7 @@ docs-drift smoke  [--overlays <dir>]
 | `--exclude <path>` | Ignores files under a repo-relative path, and you can repeat it |
 | `--doc-glob <glob>` | Treats more files as docs, such as `site/**/*.html`, and you can repeat it |
 | `--asset-parity <file>` | Checks declared copies of doc assets against their sources by SHA-256 |
+| `--asset-parity-skipped <reason>` | Reports configured parity that had no trusted manifest, as `missing-from-base` or `unverified-base` |
 | `--max-html-docs <n>` | Caps the HTML docs scanned, 50 by default |
 | `--concurrency <n>` | Caps parallel text checks, 8 by default |
 

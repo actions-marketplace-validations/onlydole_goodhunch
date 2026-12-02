@@ -225,7 +225,7 @@ describe("configurable doc globs, HTML edge cases, and asset parity", () => {
     const repo = loadRepoSnapshot(REPO_ROOT);
     const analysis = analyzeDeterministic("", repo, { assetParity: manifest.copies });
     expect(analysis.findings.filter((f) => f.kind === "stale-copied-asset")).toEqual([]);
-    expect(analysis.skippedHtmlDocs).toEqual([]);
+    expect(analysis.skippedDocs).toEqual([]);
   });
 
   test("HTML text and visual checks fail open on Jev errors", async () => {
@@ -341,7 +341,7 @@ describe("generated and minified HTML floods", () => {
       "",
     ].join("\n");
     const analysis = analyzeDeterministic(diff, repo, { maxHtmlDocs: 2 });
-    expect(analysis.skippedHtmlDocs).toEqual([
+    expect(analysis.skippedDocs).toEqual([
       { path: "docs/api/index.html", reason: "generated" },
       { path: "docs/min.html", reason: "minified" },
       { path: "docs/page-1.html", reason: "cap" },
@@ -356,9 +356,9 @@ describe("generated and minified HTML floods", () => {
     const files: Record<string, string> = { "docs/api.html": `<p>${"y".repeat(5000)}</p>` };
     const report = await runDocsDrift({ diff: "", repo: snapshotFromRecord(files), mode: "deterministic-only" });
     const md = renderMarkdown(report);
-    expect(md).toContain("### Skipped HTML docs");
+    expect(md).toContain("### Skipped docs");
     expect(md).toContain("`docs/api.html` · minified");
-    expect(report.log).toContain("HTML doc docs/api.html skipped (minified)");
+    expect(report.log).toContain("doc docs/api.html skipped (minified)");
   });
 
   test("CLI rejects a --max-html-docs value that isn't a whole number", async () => {
