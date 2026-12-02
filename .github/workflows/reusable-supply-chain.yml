@@ -86,12 +86,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ inputs.environment }}
+    # Gated runs share one queue per repository, so a burst of bot pull requests uses the key
+    # one at a time. Up to 100 wait in line. A run dropped past that limit reports a cancelled
+    # check, which never passes. Other authors get a group of their own and never wait.
+    concurrency:
+      group: ${{ contains(inputs.bot_logins, github.event.pull_request.user.login) && 'supply-chain-keyed' || format('supply-chain-ungated-{0}', github.run_id) }}
+      queue: max
     permissions:
       contents: read # check out the pull request head as data
       pull-requests: read # read the reviews that can clear human-review
     outputs:
       decision: ${{ steps.gate.outputs.decision || steps.author.outputs.decision }}
     steps:
+      # With an empty job.workflow_sha or job.workflow_repository, checkout would fall back to
+      # the calling repository at the pull request merge commit and run that code next to the key.
+      - name: Require a pinned gate commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ && "$WORKFLOW_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error title=supply-chain::job.workflow_sha and job.workflow_repository are missing. Run this workflow on github.com with runner 2.334.0 or later."
+            exit 1
+          fi
+
       # Every input reaches the shell through env, and is checked here before anything else
       # runs. A bad input fails the check. It never skips the gate. Values are never echoed.
       - name: Validate inputs and match the author
@@ -143,6 +161,13 @@ jobs:
           if [ "$gated" != "true" ]; then
             echo "decision=not-gated" >> "$GITHUB_OUTPUT"
             echo "::notice title=supply-chain::The author isn't in bot_logins, so the gate doesn't apply to this pull request."
+            {
+              echo "## supply-chain \`not-gated\`"
+              echo
+              echo "The author isn't in \`bot_logins\`, so the gate didn't run and this check passes."
+              echo "It passes even when the pull request edits a lockfile, a manifest, or a workflow."
+              echo "Require code owner review on those files so a person reviews dependency changes from people."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # The gate comes from this workflow file's own repository and commit, which the caller
@@ -173,7 +198,7 @@ jobs:
       - name: Install gate dependencies without lifecycle scripts
         if: steps.author.outputs.gated == 'true'
         working-directory: gate
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: bun install --production --frozen-lockfile --ignore-scripts
 
       - name: Build pull request diff
         if: steps.author.outputs.gated == 'true'
@@ -202,6 +227,11 @@ jobs:
           : > "$RUNNER_TEMP/packages.diff"
           : > "$RUNNER_TEMP/gaps.txt"
           : > "$RUNNER_TEMP/evidence.jsonl"
+          # Package names and tarball member names reach stderr, so workflow commands stay off
+          # until this step ends.
+          stop="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop}"
+          trap 'echo "::${stop}::"' EXIT
           status=0
           bun "$CLI" bumps --limit 25 --repo "$GITHUB_WORKSPACE/pr" \
             "--base-rev=$MERGE_BASE" "--head-rev=$HEAD_SHA" \
@@ -286,7 +316,8 @@ jobs:
         run: |
           set -u
           report="$RUNNER_TEMP/supply-chain-report.json"
-          rm -f "$report"
+          annotations="$RUNNER_TEMP/supply-chain-annotations.txt"
+          rm -f "$report" "$annotations"
           # PR metadata uses --flag=value so a title that starts with a dash stays a value.
           args=(
             --diff "$RUNNER_TEMP/pr.diff"
@@ -302,7 +333,7 @@ jobs:
             "--maintainer=$MAINTAINERS_CSV"
             --json "$report"
             --xray-on-risk
-            --annotations
+            --annotations-out "$annotations"
             "--title=$PR_TITLE"
             "--author=$PR_AUTHOR"
             "--head-ref=$HEAD_REF"
@@ -314,8 +345,14 @@ jobs:
           while read -r gap; do
             if [ -n "$gap" ]; then args+=("--incomplete=$gap"); fi
           done < "$RUNNER_TEMP/gaps.txt"
+          # The summary quotes the pull request, so workflow commands are off while the gate runs.
+          # Its annotations go to a file, escaped one per line, and print once commands are back on.
+          stop="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop}"
           code=0
           bun "$CLI" gate "${args[@]}" || code=$?
+          echo "::${stop}::"
+          if [ -s "$annotations" ]; then cat "$annotations"; fi
           # The exit status and the report have to agree before the check can pass. Exit 0 only
           # counts with a report that says exit 0 and a passing decision, which is
           # auto-merge-safe, or human-review that a maintainer approval cleared. A missing

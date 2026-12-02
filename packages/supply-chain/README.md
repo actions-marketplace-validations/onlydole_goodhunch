@@ -107,7 +107,7 @@ A `human-review` decision clears when a maintainer approves the exact head commi
 1. Add `TYPESAFE_API_KEY` as an Actions secret and as a Dependabot secret, because runs that Dependabot triggers only see Dependabot secrets. The gate runs on `pull_request`, so it can't read the key from a main-only environment the way `docs-drift` and `sec-triage` do. Anyone with write access can read an Actions secret from a branch that edits a workflow.
 2. Mark the `gate` check required and require branches to be up to date before merging.
 3. Give `/.github/workflows/supply-chain.yml` and `/.github/CODEOWNERS` an owner in `.github/CODEOWNERS` and require code owner review, because GitHub loads a `pull_request` workflow from the PR's merge commit.
-4. Optionally list extra maintainers in the `SUPPLY_CHAIN_MAINTAINERS` repository variable, and set `SUPPLY_CHAIN_AUTOMERGE` to `true` once the check is required.
+4. Optionally list extra maintainers in the `SUPPLY_CHAIN_MAINTAINERS` repository variable, and set `SUPPLY_CHAIN_AUTOMERGE` to `true` once the check is required. Auto-merge only turns on when the deterministic checks clear the bump by themselves, so pair it with a required review rule for bumps that change code.
 
 Start in shadow mode, with the check visible but not required, until a live replay on your own dependency history looks right. The approval rules and the full setup are in [How the gate works](docs/how-it-works.md#run-it-in-ci).
 

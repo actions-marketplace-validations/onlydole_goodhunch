@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, gitRepo } from "./helpers.ts";
 
-const WORKFLOW = join(import.meta.dir, "..", "..", "..", ".github", "workflows", "sec-triage.yml");
+// The in-repo sec-triage.yml calls this reusable workflow, so its Collect report step is the one that runs.
+const WORKFLOW = join(import.meta.dir, "..", "..", "..", ".github", "workflows", "reusable-sec-triage.yml");
 
 function collectStepScript(): string {
   const lines = readFileSync(WORKFLOW, "utf8").split("\n");
@@ -20,8 +21,11 @@ function collectStepScript(): string {
 }
 
 function dispatch(root: string, reportPath: string) {
-  const workspace = realpathSync(root);
   const temp = mkdtempSync(join(tmpdir(), "sec-triage-dispatch-"));
+  // The reusable workflow checks the reported repository out at $GITHUB_WORKSPACE/repo.
+  const workspace = join(temp, "workspace");
+  mkdirSync(workspace);
+  symlinkSync(realpathSync(root), join(workspace, "repo"));
   const envFile = join(temp, "env");
   writeFileSync(envFile, "");
   const proc = spawnSync("bash", ["-eo", "pipefail", "-c", collectStepScript()], {

@@ -11,6 +11,11 @@ name: supply-chain
 # so a PR that edits this file can change how it runs. Protect it with CODEOWNERS and required
 # code owner review, or run it as an organization ruleset required workflow (see the README).
 #
+# This file can't call reusable-supply-chain.yml with a local `./` path. On pull_request, a local
+# reusable workflow and its job.workflow_sha come from the PR merge commit, so the gate code and
+# the dependencies it installs would come from the bot's own bump, next to the key. The steps
+# below match the reusable workflow instead, with the gate code taken from the base commit.
+#
 # Every review event runs the full gate. A job that skipped itself on some reviews would post a
 # skipped check, which GitHub counts as passing, so a comment could clear a block. Review runs
 # get the same TYPESAFE_API_KEY as pull_request runs. Only the bot and people with write access
@@ -37,14 +42,38 @@ jobs:
     if: >-
       github.event.pull_request.user.login == 'dependabot[bot]' ||
       github.event.pull_request.user.login == 'renovate[bot]'
+    name: gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Gated runs share one queue per repository, so a burst of bot pull requests uses the key
+    # one at a time. A run dropped past 100 in line reports a cancelled check, which never passes.
+    concurrency:
+      group: supply-chain-keyed
+      queue: max
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # check out the base commit and the pull request head as data
+      pull-requests: read # read the reviews that can clear human-review
     outputs:
       decision: ${{ steps.gate.outputs.decision }}
+      deterministic_clear: ${{ steps.gate.outputs.deterministic_clear }}
     steps:
+      - name: Validate the event
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request | pull_request_review) ;;
+            *) echo "::error title=supply-chain::This workflow only runs on pull_request and pull_request_review."; exit 1 ;;
+          esac
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]]; then
+            echo "::error title=supply-chain::The event has no pull request base, head, and number."
+            exit 1
+          fi
+
       - name: Check out base commit (trusted gate code)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,7 +95,7 @@ jobs:
 
       - name: Install gate dependencies without lifecycle scripts
         working-directory: gate
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: bun install --production --frozen-lockfile --ignore-scripts
 
       - name: Build pull request diff
         working-directory: pr
@@ -74,12 +103,15 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          set -euo pipefail
           # --full-index names every changed file's exact before and after blob, which the gate
           # loads from this checkout with git cat-file and parses as whole files.
           git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --full-index \
             "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
           # The three-dot diff starts at the merge base, which is what the old blobs must match.
-          echo "MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")" >> "$GITHUB_ENV"
+          merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]
+          echo "MERGE_BASE=$merge_base" >> "$GITHUB_ENV"
 
       - name: Diff pinned package tarballs
         env:
@@ -90,6 +122,11 @@ jobs:
           : > "$RUNNER_TEMP/packages.diff"
           : > "$RUNNER_TEMP/gaps.txt"
           : > "$RUNNER_TEMP/evidence.jsonl"
+          # Package names and tarball member names reach stderr, so workflow commands stay off
+          # until this step ends.
+          stop="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop}"
+          trap 'echo "::${stop}::"' EXIT
           status=0
           bun "$CLI" bumps --limit 25 --repo "$GITHUB_WORKSPACE/pr" \
             "--base-rev=$MERGE_BASE" "--head-rev=$HEAD_SHA" \
@@ -170,6 +207,8 @@ jobs:
         run: |
           set -u
           report="$RUNNER_TEMP/supply-chain-report.json"
+          annotations="$RUNNER_TEMP/supply-chain-annotations.txt"
+          rm -f "$report" "$annotations"
           # PR metadata uses --flag=value so a title that starts with a dash stays a value.
           args=(
             --diff "$RUNNER_TEMP/pr.diff"
@@ -185,7 +224,7 @@ jobs:
             "--maintainer=$MAINTAINERS"
             --json "$report"
             --xray-on-risk
-            --annotations
+            --annotations-out "$annotations"
             "--title=$PR_TITLE"
             "--author=$PR_AUTHOR"
             "--head-ref=$HEAD_REF"
@@ -194,16 +233,59 @@ jobs:
           while read -r gap; do
             if [ -n "$gap" ]; then args+=("--incomplete=$gap"); fi
           done < "$RUNNER_TEMP/gaps.txt"
+          # The summary quotes the pull request, so workflow commands are off while the gate runs.
+          # Its annotations go to a file, escaped one per line, and print once commands are back on.
+          stop="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop}"
           code=0
           bun "$CLI" gate "${args[@]}" || code=$?
-          decision="$(jq -r '.decision // "unknown"' "$report" 2> /dev/null || echo unknown)"
-          echo "decision=$decision" >> "$GITHUB_OUTPUT"
-          # Exit 0 only counts when the report agrees: auto-merge-safe, or human-review that a
-          # maintainer approval cleared.
-          if [ "$code" -eq 0 ] && ! jq -e '.exitCode == 0 and (.decision == "auto-merge-safe" or (.decision == "human-review" and .clearedBy != null))' "$report" > /dev/null; then
-            echo "::error title=supply-chain::gate exited 0 without a passing report"
+          echo "::${stop}::"
+          if [ -s "$annotations" ]; then cat "$annotations"; fi
+          # The exit status and the report have to agree before the check can pass. Exit 0 only
+          # counts with a report that says exit 0 and a passing decision, which is
+          # auto-merge-safe, or human-review that a maintainer approval cleared.
+          problem=""
+          if [ ! -s "$report" ]; then
+            problem="the gate wrote no report (exit $code)"
+          elif ! jq -e --argjson code "$code" '.exitCode == $code' "$report" > /dev/null 2>&1; then
+            problem="the gate's exit status $code doesn't match its report"
+          elif [ "$code" -eq 0 ] && ! jq -e '.decision == "auto-merge-safe" or (.decision == "human-review" and .clearedBy != null)' "$report" > /dev/null; then
+            problem="gate exited 0 without a passing report"
+          elif [ "$code" -ne 0 ] && [ "$code" -ne 1 ] && [ "$code" -ne 2 ]; then
+            problem="the gate exited with unexpected status $code"
+          fi
+          if [ -n "$problem" ]; then
+            echo "decision=unknown" >> "$GITHUB_OUTPUT"
+            echo "deterministic_clear=false" >> "$GITHUB_OUTPUT"
+            echo "::error title=supply-chain::$problem"
             exit 1
           fi
+          decision="$(jq -r '.decision' "$report")"
+          case "$decision" in
+            auto-merge-safe | human-review | block-and-escalate) ;;
+            *) decision=unknown ;;
+          esac
+          # Automerge needs the deterministic layer to clear the bump by itself. No findings, no
+          # review floor, no missing input, and only manifests, lockfiles, docs, and verified
+          # pin-only workflow edits. Any changed source or other file means a Jev score was part
+          # of the pass, so a person merges it.
+          deterministic_clear=false
+          if [ "$decision" = "auto-merge-safe" ] && jq -e '
+            .clearedBy == null
+            and (.deterministic.findings | length) == 0
+            and .deterministic.hardDeny == false
+            and .deterministic.reviewFloor == false
+            and ([.reasons[] | select(startswith("input:"))] | length) == 0
+            and (.deterministic.files | length) > 0
+            and all(.deterministic.files[]; (.binary | not) and (.kind == "manifest" or .kind == "lockfile" or .kind == "docs" or .kind == "workflow"))
+            and all(.deterministic.workflowDetails[]; .verified and .isPinOnly)
+          ' "$report" > /dev/null; then
+            deterministic_clear=true
+          fi
+          {
+            echo "decision=$decision"
+            echo "deterministic_clear=$deterministic_clear"
+          } >> "$GITHUB_OUTPUT"
           exit "$code"
 
       - name: Upload gate report
@@ -219,18 +301,25 @@ jobs:
   # repository settings, and only when the gate job is a required check. GitHub's auto-merge waits
   # for every required check and review, and a later push re-runs the gate on the new head, so
   # this only saves the click. It never checks out or runs anything from the pull request.
+  #
+  # It only runs when the deterministic layer cleared the bump by itself. A bump that changes
+  # package source passes the gate on a Jev score, so this job leaves it for a person. Pair it
+  # with a ruleset that requires an approving review, so nothing else merges a code-bearing
+  # bump on the gate alone.
   automerge:
+    name: automerge
     needs: gate
     if: >-
       vars.SUPPLY_CHAIN_AUTOMERGE == 'true' &&
       github.event_name == 'pull_request' &&
       needs.gate.outputs.decision == 'auto-merge-safe' &&
+      needs.gate.outputs.deterministic_clear == 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write # merge the pull request once GitHub's auto-merge conditions hold
+      pull-requests: write # turn on auto-merge for the pull request
     steps:
       - name: Enable auto-merge for the analyzed head commit
         env:
