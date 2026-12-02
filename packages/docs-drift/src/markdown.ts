@@ -181,12 +181,17 @@ function linkScanLines(raw: readonly string[]): { lines: string[]; fenced: boole
 }
 
 export function parseSrcset(value: string): string[] {
-  const urls: string[] = [];
+  return parseSrcsetCandidates(value).map((c) => c.url);
+}
+
+/** Each srcset URL with its offset into `value`, so HTML callers can keep per-URL line numbers. */
+export function parseSrcsetCandidates(value: string): { readonly url: string; readonly offset: number }[] {
+  const candidates: { url: string; offset: number }[] = [];
   let i = 0;
   while (i < value.length) {
     while (i < value.length && /[\s,]/.test(value[i]!)) i++;
     if (i >= value.length) break;
-    let start = i;
+    const start = i;
     while (i < value.length && !/\s/.test(value[i]!)) i++;
     let url = value.slice(start, i);
     let ended = false;
@@ -194,7 +199,7 @@ export function parseSrcset(value: string): string[] {
       url = url.replace(/,+$/, "");
       ended = true;
     }
-    if (url !== "") urls.push(url);
+    if (url !== "") candidates.push({ url, offset: start });
     if (ended) continue;
     let depth = 0;
     while (i < value.length) {
@@ -207,9 +212,8 @@ export function parseSrcset(value: string): string[] {
       }
       i++;
     }
-    start = i;
   }
-  return urls;
+  return candidates;
 }
 
 const HTML_HREF_RE = /<a\b[^>]*?\shref\s*=\s*["']([^"']+)["']/gi;
