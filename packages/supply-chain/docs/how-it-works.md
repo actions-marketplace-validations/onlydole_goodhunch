@@ -80,7 +80,7 @@ Supply-chain gating fails closed. A Jev timeout, an HTTP error, a missing `TYPES
 
 | Decision | Exit code | Effect on a required check |
 | --- | --- | --- |
-| `auto-merge-safe` | 0 | passes, auto-merge proceeds |
+| `auto-merge-safe` | 0 | passes, and auto-merge proceeds only when the deterministic checks cleared the bump by themselves |
 | `human-review` | 1, or 0 once a maintainer approves the head commit | fails until a maintainer approves |
 | `block-and-escalate` | 2 | fails, and no approval clears it |
 
@@ -162,7 +162,17 @@ The real package diffs came from `package-diff` run on registry tarballs that ma
 
 ## Run it in CI
 
-The workflow in [`.github/workflows/supply-chain.yml`](../../../.github/workflows/supply-chain.yml) runs on `pull_request` and `pull_request_review` for PRs opened by `dependabot[bot]` or `renovate[bot]`. The job gets a read-only token. The gate code and its dependencies come from the base commit, and the job never installs or executes anything from the PR.
+The workflow in [`.github/workflows/supply-chain.yml`](../../../.github/workflows/supply-chain.yml) runs on `pull_request` and `pull_request_review` for PRs opened by `dependabot[bot]` or `renovate[bot]`. It splits the work across three jobs by privilege.
+
+| Job | Check name | Key | Token | What it does |
+| --- | --- | --- | --- | --- |
+| `analyze` | `analyze` | yes | `contents: read`, `pull-requests: read` | Reads the PR head as data, runs the gate, and reports the decision, the exit status, whether the deterministic checks cleared the bump by themselves, and the head commit it judged. |
+| `gate` | `gate`, the required check | no | `contents: write`, `pull-requests: write` | Always runs. It confirms the result covers the PR's current head, turns armed auto-merge off unless the deterministic checks cleared that head, and then passes or fails. |
+| `automerge` | `automerge` | no | `contents: write`, `pull-requests: write` | Turns auto-merge on for the head `gate` checked, only when `SUPPLY_CHAIN_AUTOMERGE` is `true` and `gate` allowed it. |
+
+The gate code and its dependencies come from the base commit, and no job installs or executes anything from the PR. The token that can write pull requests never shares a job with the key or with the package tarballs `analyze` reads.
+
+The `gate` check passes for `auto-merge-safe`, and for `human-review` once a maintainer approves the exact head. It fails for `block-and-escalate`, for an analysis that failed, was cancelled, or never ran, for a result from another head, and when it can't read or turn off auto-merge. A pull request from any other author passes it as `not-gated` without calling GitHub.
 
 The workflow builds the PR diff with `--full-index`, ties every blob id to the merge base or the head commit, and runs `bumps --limit 25` to list each exact lockfile version change with the integrity the lockfile pins for both versions. `npm pack --ignore-scripts` downloads both tarballs.
 
@@ -173,11 +183,11 @@ An integrity failure, a missing integrity, a download failure, or more than 25 c
 ### Setup
 
 1. Add `TYPESAFE_API_KEY` as an Actions secret. Add it as a Dependabot secret too, because runs that Dependabot triggers only see Dependabot secrets, while runs a maintainer's review triggers see Actions secrets. The gate runs on `pull_request`, so it can't read the key from a main-only environment the way `docs-drift` and `sec-triage` do. Anyone with write access can read an Actions secret from a branch that edits a workflow.
-2. Mark the `gate` check from the `supply-chain` workflow as required in branch protection or a ruleset, and require branches to be up to date before merging. The gate judges the diff from the merge base to the head, so a stale base could hide a conflict with what merged since.
+2. Mark the `gate` check from the `supply-chain` workflow as required, not `analyze`, in branch protection or a ruleset, and require branches to be up to date before merging. The gate judges the diff from the merge base to the head, so a stale base could hide a conflict with what merged since.
 3. Protect the workflow file itself. GitHub loads a `pull_request` workflow definition from the PR's merge commit, so a PR that edits `.github/workflows/supply-chain.yml` can change what the check does, and a job that skips itself counts as passing. Keep the effective `CODEOWNERS` file at `.github/CODEOWNERS`, give `/.github/workflows/supply-chain.yml` and `/.github/CODEOWNERS` an owner, and require code owner review. Dependabot bumps to that one file then wait for its owner, and action bumps in every other workflow can still pass the gate on their own. GitHub also reads `CODEOWNERS` from the repository root and `docs/`, so remove copies there.
 4. Organizations can go further with a ruleset that requires a workflow from a central repository, so no PR can change the workflow definition. Required workflows don't run on `pull_request_review`, so the approval path needs its own adaptation there, and this workflow hasn't been tested in that setup.
 5. Optionally list extra maintainers in the `SUPPLY_CHAIN_MAINTAINERS` repository variable, comma separated.
-6. Optionally set the `SUPPLY_CHAIN_AUTOMERGE` repository variable to `true` and turn on "Allow auto-merge". The `automerge` job then runs on `pull_request` events for same-repository heads that the gate marks `auto-merge-safe`, and enables GitHub auto-merge for that exact head commit. Only do this once the check is required. Auto-merge stays on after a later push, and only the required check stops the new head from merging.
+6. Optionally set the `SUPPLY_CHAIN_AUTOMERGE` repository variable to `true` and turn on "Allow auto-merge". The `automerge` job then runs on `pull_request` events for same-repository heads that the gate marks `auto-merge-safe` when the deterministic checks clear the bump with no help from Jev. That means no findings, no review floor, no missing input, and changes only to manifests, lockfiles, docs, and verified pin-only workflow edits. A bump that changes package source can still pass the gate on a low Jev score, and the job leaves it for a person. It enables GitHub auto-merge for that exact head commit. Only do this once the check is required, and pair it with a required review rule for bumps that change code, such as code owner review on `package.json` and lockfiles. GitHub keeps auto-merge on after a later push from someone with write access, so the `gate` job turns it off on every run where the deterministic checks don't clear the new head by themselves. It does this whether or not `SUPPLY_CHAIN_AUTOMERGE` is set, so unsetting the variable can't leave an armed pull request free to merge.
 
 Start in shadow mode, with the check visible but not required, until a live replay on your own dependency history looks right.
 

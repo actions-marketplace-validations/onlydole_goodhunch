@@ -1,6 +1,7 @@
 import {
   decideBand,
   decideOnFailure,
+  evaluateSafely,
   isRecord,
   noul,
   runChunkAblation,
@@ -930,7 +931,8 @@ export async function runGate(params: RunGateParams): Promise<GateReport> {
     const outcome =
       params.runner === null
         ? ({ ok: false, error: "no Jev runner configured (TYPESAFE_API_KEY unset)", status: undefined, latencyMs: 0 } as const)
-        : await params.runner.evaluate(
+        : await evaluateSafely(
+            params.runner,
             {
               state: built.state,
               questions,
