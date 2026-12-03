@@ -166,6 +166,7 @@ export function renderMarkdown(report: DocsDriftReport, options: MarkdownOptions
       "unterminated-raw-text": "a style, script, or text-only element with no end tag",
       unreadable: "over 2 MB or not text",
       symlink: "a symbolic link, which docs-drift doesn't follow",
+      "invalid-symlink-entry": "a --symlinks entry that is absolute or has a .. segment",
     };
     lines.push("### Skipped docs", "");
     lines.push(

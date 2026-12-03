@@ -126,7 +126,7 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
     });
   }
 
-  test("the check reports listed symlinks under doc paths as skipped, and the run is neutral", async () => {
+  test("the check reports every listed symlink as skipped, and the run is neutral", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docs-drift-symlinks-"));
     try {
       const repo = join(dir, "repo");
@@ -151,7 +151,10 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
       ]);
       expect(code).toBe(0);
       const report = JSON.parse(readFileSync(out("report.json"), "utf8"));
-      expect(report.deterministic.skippedDocs).toEqual([{ path: "docs/guide.html", reason: "symlink" }]);
+      expect(report.deterministic.skippedDocs).toEqual([
+        { path: "docs/guide.html", reason: "symlink" },
+        { path: "src/link.ts", reason: "symlink" },
+      ]);
       expect(JSON.parse(readFileSync(out("check-run.json"), "utf8")).conclusion).toBe("neutral");
 
     } finally {
@@ -194,49 +197,68 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
     const run = await checkWithSymlinks("a:guide-link\0c:/docs/guide.md\0docs/guide.html\0");
     expect(run.code).toBe(0);
     expect(run.report.deterministic.skippedDocs).toEqual([
+      { path: "a:guide-link", reason: "symlink" },
       { path: "c:/docs/guide.md", reason: "symlink" },
       { path: "docs/guide.html", reason: "symlink" },
     ]);
     expect(run.conclusion).toBe("neutral");
   });
 
-  test("an invalid symlink entry is logged and skipped, and the check still runs", async () => {
+  test("an invalid symlink entry is logged escaped, counts as skipped, and the check still runs", async () => {
     const run = await checkWithSymlinks("../outside.html\0/etc/docs/x.md\0docs/../x.md\0docs/guide.html\0");
     expect(run.code).toBe(0);
-    expect(run.stderr).toContain('--symlinks entry "../outside.html" skipped');
-    expect(run.stderr).toContain('--symlinks entry "/etc/docs/x.md" skipped');
-    expect(run.stderr).toContain('--symlinks entry "docs/../x.md" skipped');
-    expect(run.report.deterministic.skippedDocs).toEqual([{ path: "docs/guide.html", reason: "symlink" }]);
+    expect(run.stderr).toContain('--symlinks entry "../outside.html" is absolute or has a .. segment');
+    expect(run.stderr).toContain('--symlinks entry "/etc/docs/x.md" is absolute or has a .. segment');
+    expect(run.stderr).toContain('--symlinks entry "docs/../x.md" is absolute or has a .. segment');
+    expect(run.report.deterministic.skippedDocs).toEqual([
+      { path: "../outside.html", reason: "invalid-symlink-entry" },
+      { path: "/etc/docs/x.md", reason: "invalid-symlink-entry" },
+      { path: "docs/../x.md", reason: "invalid-symlink-entry" },
+      { path: "docs/guide.html", reason: "symlink" },
+    ]);
     expect(run.conclusion).toBe("neutral");
   });
 
-  test("a symlinked doc root is a skipped doc, so the check goes neutral", async () => {
-    for (const root of ["docs", "Docs", "packages/api/docs", "docs/guides", "docs/img/logo.png"]) {
-      const run = await checkWithSymlinks(`${root}\0`);
-      expect(run.code).toBe(0);
-      expect(run.report.deterministic.skippedDocs).toEqual([{ path: root, reason: "symlink" }]);
-      expect(run.conclusion).toBe("neutral");
-    }
+  test("a list of only invalid entries still makes the run neutral", async () => {
+    const run = await checkWithSymlinks("../docs\0/abs/site\0");
+    expect(run.code).toBe(0);
+    expect(run.report.deterministic.skippedDocs.map((d: { reason: string }) => d.reason)).toEqual(["invalid-symlink-entry", "invalid-symlink-entry"]);
+    expect(run.conclusion).toBe("neutral");
   });
 
-  test("a symlinked site root that a site config names is a skipped doc", () => {
-    const repo = addSymlinks(snapshotFromRecord({ "mkdocs.yml": "site_name: x\n", "web/hugo.toml": "", "README.md": "# x\n" }), [
-      "content",
-      "web/static",
-      "vendor",
-    ]);
-    expect(analyzeDeterministic("", repo).skippedDocs.map((d) => d.path)).toEqual(["content", "web/static"]);
+  test("an invalid entry's log line escapes control characters and workflow command markers", async () => {
+    const run = await checkWithSymlinks("../x\n::error::y##[group]\0");
+    expect(run.stderr).toContain(String.raw`"../x\n`);
+    expect(run.stderr).not.toContain("::error::");
+    expect(run.stderr).not.toContain("##[group]");
+    expect(run.conclusion).toBe("neutral");
   });
 
-  test("a symlink at, under, or holding a doc glob root is a skipped doc", async () => {
-    for (const link of ["site", "site/pages", "site/pages/old", "Site"]) {
+  test("any symlink at all is a skipped doc, whatever its name, so the check goes neutral", async () => {
+    for (const link of ["docs", "Docs", "documentation", "site", "./website", "src/link.ts", "testdata/docs", "docs/img/logo.png"]) {
       const run = await checkWithSymlinks(`${link}\0`, ["--doc-glob", "site/pages/**/*.html"]);
+      expect(run.code).toBe(0);
       expect(run.report.deterministic.skippedDocs).toEqual([{ path: link, reason: "symlink" }]);
       expect(run.conclusion).toBe("neutral");
     }
-    const other = await checkWithSymlinks("sitemap\0src/link.ts\0testdata/docs\0", ["--doc-glob", "site/pages/**/*.html"]);
-    expect(other.report.deterministic.skippedDocs).toEqual([]);
-    expect(other.conclusion).toBe("success");
+  });
+
+  test("--exclude never drops a listed symlink", async () => {
+    const run = await checkWithSymlinks("vendor/docs\0", ["--exclude", "vendor"]);
+    expect(run.report.deterministic.skippedDocs).toEqual([{ path: "vendor/docs", reason: "symlink" }]);
+    expect(run.conclusion).toBe("neutral");
+  });
+
+  test("thousands of symlinks are classified in linear time", () => {
+    // 8,000 site configs and 8,000 links. Comparing every link with every site root took seconds.
+    const links = Array.from({ length: 8000 }, (_, i) => `d${i}/link`);
+    const record: Record<string, string> = {};
+    for (let i = 0; i < 8000; i++) record[`s${i}/mkdocs.yml`] = "site_name: x\n";
+    const repo = addSymlinks(snapshotFromRecord(record), links);
+    const started = performance.now();
+    const analysis = analyzeDeterministic("", repo);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(analysis.skippedDocs.filter((d) => d.reason === "symlink")).toHaveLength(8000);
   });
 });
 

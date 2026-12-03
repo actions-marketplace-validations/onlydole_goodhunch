@@ -532,11 +532,7 @@ const KNOWN_SITE_ROOTS = [
 
 const SITE_CONFIG_RE = /(?:^|\/)(?:mint\.json|docs\.json|docusaurus\.config\.[cm]?[jt]s|hugo\.toml|mkdocs\.yml|\.vitepress\/config\.[cm]?[jt]s)$/i;
 
-/**
- * Directories a docs site serves from. `includeMissing` also returns the roots a site config names
- * that aren't directories in the snapshot, such as a symlinked `content` next to `mkdocs.yml`.
- */
-export function detectSiteRoots(repo: RepoSnapshot, options: { readonly includeMissing?: boolean } = {}): string[] {
+export function detectSiteRoots(repo: RepoSnapshot): string[] {
   const roots = new Set<string>();
   for (const candidate of KNOWN_SITE_ROOTS) {
     if (repo.isDirectory(candidate)) roots.add(candidate);
@@ -548,17 +544,10 @@ export function detectSiteRoots(repo: RepoSnapshot, options: { readonly includeM
     if (dir !== "") roots.add(dir);
     for (const sub of ["docs", "content", "static", "public"]) {
       const p = dir === "" ? sub : `${dir}/${sub}`;
-      if (options.includeMissing === true || repo.isDirectory(p)) roots.add(p);
+      if (repo.isDirectory(p)) roots.add(p);
     }
   }
   return [...roots];
-}
-
-/** The directory part of a doc glob before its first wildcard segment, such as `site/pages` for `site/pages/*.html`. */
-export function docGlobRoot(pattern: string): string {
-  const parts = pattern.trim().replace(/^\.\/+/, "").replace(/^\/+/, "").split("/").slice(0, -1);
-  const wild = parts.findIndex((p) => p.includes("*") || p.includes("?"));
-  return (wild === -1 ? parts : parts.slice(0, wild)).join("/");
 }
 
 export interface TargetResolution {

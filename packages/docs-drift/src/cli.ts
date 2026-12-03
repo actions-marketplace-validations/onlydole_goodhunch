@@ -20,7 +20,7 @@ import { escapeData, neutralizeWorkflowCommands, renderAnnotations, renderCheckR
 import { createDocsDriftStubRunner } from "./stub.ts";
 import { evaluateTextDrift, type Thresholds } from "./text-drift.ts";
 import { evaluateVisualDrift } from "./visual-drift.ts";
-import { analyzeDeterministic, normalizeRepoRelPath, type AssetParityRule } from "./deterministic.ts";
+import { analyzeDeterministic, isInvalidSymlinkEntry, normalizeRepoRelPath, type AssetParityRule } from "./deterministic.ts";
 
 const USAGE = `docs-drift: PR docs, AGENTS.md, and screenshot drift detector on TypeSafe AI's Jev
 
@@ -184,19 +184,14 @@ function loadAssetParityManifest(filePath: string): AssetParityRule[] {
 }
 
 /**
- * Reads a NUL-separated list of repo-relative symlink paths, such as the stage 2 bundle writes. Git
- * paths are POSIX, so any name is valid except an absolute path or one with a `..` segment. An
- * invalid entry is logged and skipped, so one bad line can't abort the check or hide the rest.
+ * Reads a NUL-separated list of repo-relative symlink paths, such as the stage 2 bundle writes. Every
+ * entry is a skipped doc, so any entry makes the run neutral. An absolute entry or one with a `..`
+ * segment is logged too, and counts as `invalid-symlink-entry`.
  */
 function loadSymlinkList(filePath: string): string[] {
-  const paths: string[] = [];
-  for (const path of readFileSync(filePath, "utf8").split("\0")) {
-    if (path === "") continue;
-    if (path.startsWith("/") || path.split("/").includes("..")) {
-      log(`--symlinks entry ${JSON.stringify(path)} skipped, because it is absolute or has a .. segment`);
-      continue;
-    }
-    paths.push(path);
+  const paths = readFileSync(filePath, "utf8").split("\0").filter((p) => p !== "");
+  for (const path of paths) {
+    if (isInvalidSymlinkEntry(path)) log(`--symlinks entry ${JSON.stringify(path)} is absolute or has a .. segment`);
   }
   return paths;
 }

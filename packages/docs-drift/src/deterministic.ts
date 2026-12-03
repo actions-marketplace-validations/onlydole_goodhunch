@@ -26,7 +26,6 @@ import { sha256Hex } from "./image-diff.ts";
 import {
   codeText,
   detectSiteRoots,
-  docGlobRoot,
   extractDocLinks,
   findMentions,
   isDocPath,
@@ -126,8 +125,16 @@ export interface DeterministicAnalysis {
   readonly skippedDocs: readonly SkippedDoc[];
 }
 
-/** Why a doc wasn't scanned. `unreadable` means over 2 MB or binary, and `symlink` a symbolic link. */
-export type DocSkipReason = HtmlSkipReason | "unreadable" | "symlink";
+/**
+ * Why a doc wasn't scanned. `unreadable` means over 2 MB or binary, `symlink` a symbolic link, and
+ * `invalid-symlink-entry` a `--symlinks` entry that is absolute or has a `..` segment.
+ */
+export type DocSkipReason = HtmlSkipReason | "unreadable" | "symlink" | "invalid-symlink-entry";
+
+/** A symlink path from a `--symlinks` list that can't be a repo path, because it is absolute or has a `..` segment. */
+export function isInvalidSymlinkEntry(path: string): boolean {
+  return path.startsWith("/") || path.split("/").includes("..");
+}
 
 export interface SkippedDoc {
   readonly path: string;
@@ -609,20 +616,9 @@ export function analyzeDeterministic(
       skippedDocs.push({ path: doc, reason: "unreadable" });
     }
   }
-  // A symlink is never followed, so one that may hide docs is a skipped doc. That covers a doc path,
-  // a link under or at a doc root such as `docs`, and a link to a directory that holds a doc glob or
-  // site root. Roots compare case-insensitively, as doc globs do.
-  const docRoots = [...detectSiteRoots(repo, { includeMissing: true }), ...(docGlobs ?? []).map(docGlobRoot)].map((r) => r.toLowerCase());
-  const symlinkMayHideDocs = (link: string) => {
-    if (isDoc(link)) return true;
-    const lower = link.toLowerCase();
-    const segments = lower.split("/");
-    if (segments.some((s) => s === "testdata" || s === "__tests__")) return false;
-    if (segments.includes("docs")) return true;
-    return docRoots.some((root) => root === "" || lower === root || lower.startsWith(`${root}/`) || root.startsWith(`${lower}/`));
-  };
+  // A symlink is never followed and any one could hide docs, so every symlink is a skipped doc.
   for (const link of repo.listSymlinks?.() ?? []) {
-    if (symlinkMayHideDocs(link)) skippedDocs.push({ path: link, reason: "symlink" });
+    skippedDocs.push({ path: link, reason: isInvalidSymlinkEntry(link) ? "invalid-symlink-entry" : "symlink" });
   }
   skippedDocs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
