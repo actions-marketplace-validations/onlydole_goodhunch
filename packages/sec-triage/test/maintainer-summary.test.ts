@@ -114,33 +114,38 @@ describe("cli --summary-out", () => {
 });
 
 describe("sec-triage job summary step", () => {
-  for (const file of ["sec-triage.yml", "reusable-sec-triage.yml"]) {
-    test(`${file} writes the maintainer summary and collapses the reporter reply`, () => {
-      const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", file), "utf8")) as {
-        jobs: Record<string, { steps?: { name?: string; run?: string; with?: Record<string, string> }[] }>;
-      };
-      const steps = Object.values(workflow.jobs).flatMap((j) => j.steps ?? []);
-      const step = steps.find((s) => s.name === "Write job summary")!;
-      const temp = mkdtempSync(join(tmpdir(), "st-step-"));
-      const work = join(temp, "sec-triage");
-      spawnSync("mkdir", ["-p", work]);
-      writeFileSync(join(work, "summary.md"), "## sec-triage routed this report back to the reporter for a reproduction\n");
-      writeFileSync(join(work, "reply.md"), "Thanks for the report.\n");
-      writeFileSync(join(work, "triage.json"), JSON.stringify({ result: { lane: "request-repro-template" }, template: { audience: "reporter" } }));
-      const summary = join(temp, "step-summary.md");
-      const run = spawnSync("bash", ["-c", step.run!], {
-        env: { PATH: process.env.PATH, RUNNER_TEMP: temp, WORK_DIR: work, GITHUB_STEP_SUMMARY: summary, LANE: "request-repro-template" },
-        encoding: "utf8",
-      });
-      expect(run.status).toBe(0);
-      const text = readFileSync(summary, "utf8");
-      expect(text).toStartWith("## sec-triage routed this report back to the reporter for a reproduction");
-      expect(text).toContain("<details><summary>Fixed-template reply for the reporter (reply.md)</summary>\n\nThanks for the report.");
-      expect(text).toContain("<summary>Structured result</summary>");
-      const upload = steps.find((s) => s.name === "Upload triage artifacts")!;
-      expect(upload.with!.path).toContain("sec-triage/summary.md");
-      const triageStep = steps.find((s) => s.name === "Triage report")!;
-      expect(triageStep.run).toContain('--summary-out "$WORK_DIR/summary.md"');
+  test("sec-triage.yml delegates to reusable-sec-triage.yml", () => {
+    const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", "sec-triage.yml"), "utf8")) as {
+      jobs: Record<string, { uses?: string }>;
+    };
+    expect(workflow.jobs.triage?.uses).toBe("./.github/workflows/reusable-sec-triage.yml");
+  });
+
+  test("reusable-sec-triage.yml writes the maintainer summary and collapses the reporter reply", () => {
+    const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", "reusable-sec-triage.yml"), "utf8")) as {
+      jobs: Record<string, { steps?: { name?: string; run?: string; with?: Record<string, string> }[] }>;
+    };
+    const steps = Object.values(workflow.jobs).flatMap((j) => j.steps ?? []);
+    const step = steps.find((s) => s.name === "Write job summary")!;
+    const temp = mkdtempSync(join(tmpdir(), "st-step-"));
+    const work = join(temp, "sec-triage");
+    spawnSync("mkdir", ["-p", work]);
+    writeFileSync(join(work, "summary.md"), "## sec-triage routed this report back to the reporter for a reproduction\n");
+    writeFileSync(join(work, "reply.md"), "Thanks for the report.\n");
+    writeFileSync(join(work, "triage.json"), JSON.stringify({ result: { lane: "request-repro-template" }, template: { audience: "reporter" } }));
+    const summary = join(temp, "step-summary.md");
+    const run = spawnSync("bash", ["-c", step.run!], {
+      env: { PATH: process.env.PATH, RUNNER_TEMP: temp, WORK_DIR: work, GITHUB_STEP_SUMMARY: summary, LANE: "request-repro-template" },
+      encoding: "utf8",
     });
-  }
+    expect(run.status).toBe(0);
+    const text = readFileSync(summary, "utf8");
+    expect(text).toStartWith("## sec-triage routed this report back to the reporter for a reproduction");
+    expect(text).toContain("<details><summary>Fixed-template reply for the reporter (reply.md)</summary>\n\nThanks for the report.");
+    expect(text).toContain("<summary>Structured result</summary>");
+    const upload = steps.find((s) => s.name === "Upload triage artifacts")!;
+    expect(upload.with!.path).toContain("sec-triage/summary.md");
+    const triageStep = steps.find((s) => s.name === "Triage report")!;
+    expect(triageStep.run).toContain('--summary-out "$WORK_DIR/summary.md"');
+  });
 });

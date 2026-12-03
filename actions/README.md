@@ -168,6 +168,10 @@ The job summary shows the decision, the rules that fired with links to the lines
 
 GitHub reads the caller file from the pull request's merge commit, so a pull request that edits it can change the check. Give `.github/workflows/supply-chain.yml` a code owner and require code owner review. The [supply-chain guide](../packages/supply-chain/docs/how-it-works.md) covers the approval rules.
 
+A pull request from a person passes `gate / Gate` as `not-gated`, even when it edits a lockfile, a manifest, or a workflow. The job summary says so on every such run. Give `package.json`, your lockfiles, and `.github/workflows/` a code owner and require code owner review, so a person reviews those changes.
+
+The reusable workflow never merges anything. Any automerge you add, whether GitHub auto-merge, Dependabot, or Renovate, needs a required review rule for bumps that change package code. A passing gate on such a bump rests on a low Jev score, and only a person should merge on that. The code owner rule above covers it, because every npm bump edits a lockfile. This repository's own `automerge` job goes further and only turns on auto-merge when the deterministic checks clear the bump with no help from Jev.
+
 ## Where the key lives
 
 Every caller passes `TYPESAFE_API_KEY` by name. GitHub gives a reusable workflow only the secrets its caller passes, even when the secret lives in an environment, so keep that line in each snippet. Don't use `secrets: inherit`, which hands the called workflow every secret your repository has.
@@ -201,11 +205,22 @@ Stage 1 of docs-drift sends nothing. The other jobs call `api.typesafe.ai` with 
 
 | Tool | Sent | Stays on the runner |
 | --- | --- | --- |
-| docs-drift, stage 2 | For each candidate doc, the matched Markdown sections and structured records of the change. For each changed screenshot, the stored image and the fresh capture. | Docs with no matched section, the raw diff, and screenshots whose pixels match. |
+| docs-drift, stage 2 | For each candidate doc, the matched Markdown sections and structured records of the change. For up to 25 changed screenshots, the stored image and the fresh capture. | Docs with no matched section, the raw diff, screenshots whose pixels match, and screenshots past the first 25 changed ones or past the 400 million pixel comparison budget, which the report lists as `over-limit`. |
 | sec-triage | The report's title, summary, reproduction, and observed output, the out-of-scope items from `SECURITY.md`, and the code windows the report cites. | Code the report doesn't cite, and the rest of the repository. |
 | supply-chain | Structured facts about the bump and up to 120,000 characters of diff hunks from the pull request, the bumped package tarballs, and verified Action source diffs. | Benign lockfile hunks, and hunks past the budget, which send the pull request to a person. |
 
 Reports, pull requests, and docs can include text you don't control, and that text is part of what the tools send.
+
+## Protect the required checks
+
+A required check matches by name. A pull request that adds or edits a workflow can run a job named `docs-drift / jev` or `gate / Gate`, or post a check run with that name, and GitHub counts the result toward the rule. Close that gap in one of two ways.
+
+- Run the callers as organization ruleset required workflows. The workflow then comes from a central repository that no pull request can edit. Required workflows don't run on `pull_request_review`, so the supply-chain approval path needs its own setup there.
+- Post the check with a GitHub App token, and set the required check's expected source to that app in the ruleset. A job token in a pull request can't post as the app.
+
+Either way, give `.github/workflows/` a code owner and require code owner review, so a pull request that adds or changes a workflow waits for a person.
+
+Each job that holds the key waits in one queue per repository, and up to 100 runs can wait at once. GitHub cancels or rejects a run that arrives while the queue is full. That run's check reports as cancelled or never reports at all, so a required check on that pull request stays pending or fails, and the pull request can't merge. Nothing retries it. Once the queue has room, rerun the cancelled workflow run from the Actions tab or with `gh run rerun <run-id>`, or push a new commit to the pull request.
 
 ## Roll out in shadow mode
 
