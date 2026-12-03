@@ -782,7 +782,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@&lt;SHA&gt;
+    uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}</pre></div>
 
@@ -801,7 +801,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: onlydole/goodhunch/actions/docs-drift-deterministic@&lt;SHA&gt;</pre></div>
+      - uses: onlydole/goodhunch/actions/docs-drift-deterministic@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release</pre></div>
 
         <div class="wf-panel is-hidden" data-panel=".github/workflows/docs-drift-jev.yml"><pre class="code-block" data-adopt-file=".github/workflows/docs-drift-jev.yml">name: docs-drift jev
 on:
@@ -817,7 +817,7 @@ jobs:
       checks: write
       contents: write
       pull-requests: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@&lt;SHA&gt;
+    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
     with:
       workflow_run_id: ${{ github.event.workflow_run.id }}
       head_sha: ${{ github.event.workflow_run.head_sha }}
@@ -837,12 +837,12 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@&lt;SHA&gt;
+    uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}</pre></div>
 
         <div class="yaml-note">
-          Replace <code>&lt;SHA&gt;</code> with the pinned commit from <a href="https://github.com/onlydole/goodhunch/blob/main/actions/README.md">actions/README.md</a>.
+          The all-zero SHA is a placeholder until the first release. Replace it with the release commit from <a href="https://github.com/onlydole/goodhunch/blob/main/actions/README.md">actions/README.md</a>.
         </div>
       </div>
     </section>

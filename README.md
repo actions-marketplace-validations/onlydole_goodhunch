@@ -71,9 +71,43 @@ The first command replays 13 fixture pull requests through text and screenshot c
 
 Set `TYPESAFE_API_KEY` and drop `--stub`, or pass `--live` to `supply-chain`, to run those exact replays against live Jev. Live commands exit with an error when the key is missing and never fall back to stub answers.
 
+## Use it
+
+GoodHunch ships as one repository with one GitHub Marketplace action, two composite actions, and four reusable workflows. Pin each by a full commit SHA with the version in a comment. The SHA below is a placeholder until the first release exists, and GitHub can't resolve it, so swap in the release commit before you use a line. [`RELEASING.md`](RELEASING.md) covers how each release is cut.
+
+| What | Runs | Needs the key | `uses` line |
+| --- | --- | --- | --- |
+| GoodHunch docs-drift check, the Marketplace listing | docs-drift stage 1 as a step | No | `onlydole/goodhunch@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
+| docs-drift deterministic, a sub-path action | The same stage 1 check as a step | No | `onlydole/goodhunch/actions/docs-drift-deterministic@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
+| docs-drift stage 2, a reusable workflow | Jev text and screenshot checks as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
+| docs-drift prune, a reusable workflow | Deletes old screenshot run refs as a job | No | `onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
+| sec-triage, a reusable workflow | Security report triage as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
+| supply-chain, a reusable workflow | The dependency bot gate as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
+
+The keyed stages stay reusable workflows because each one keeps the key in a protected environment and splits read and write permissions across jobs, which a step can't do. The calling job has to grant every permission the reusable workflow's jobs ask for, even for a job that will skip, or the run ends in `startup_failure`. docs-drift stage 2 needs `actions: read`, `checks: write`, `contents: write`, and `pull-requests: write`. sec-triage needs `contents: read` and `issues: write`. supply-chain needs `contents: read` and `pull-requests: write`. The prune workflow needs `contents: write`.
+
+The smallest setup runs the Marketplace action on every pull request with no key.
+
+```yaml
+name: docs-drift
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  docs-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: onlydole/goodhunch@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+```
+
 ## Drop the checks into your own repository
 
-You can add any of the three checks to `.github/workflows/` using the composite action and reusable workflows in [`actions/README.md`](actions/README.md). Each reusable workflow checks out tool code at the immutable commit SHA you pin via `job.workflow_repository` and `job.workflow_sha`, avoids `secrets: inherit`, isolates PR-controlled code from API secrets, and passes `zizmor` and `shellcheck` with zero findings.
+You can add any of the three checks to `.github/workflows/` using the composite actions and reusable workflows in [`actions/README.md`](actions/README.md). Each reusable workflow checks out tool code at the immutable commit SHA you pin via `job.workflow_repository` and `job.workflow_sha`, avoids `secrets: inherit`, isolates PR-controlled code from API secrets, and passes `zizmor` and `shellcheck` with zero findings.
 
 ## Why you can trust the numbers
 
@@ -90,7 +124,8 @@ packages/core          shared Jev runner, two-threshold routing, replay scoring,
 packages/docs-drift    docs and screenshot drift checks for pull requests
 packages/sec-triage    security report triage
 packages/supply-chain  behavioral dependency gate and 12-case historical incident suite
-actions/               composite action and GitHub Actions adoption guide
+action.yml             the GitHub Marketplace action, which runs the secretless docs-drift check
+actions/               composite actions and the GitHub Actions adoption guide
 demo/                  local demo runner and headless Chrome screenshot generator
 docs/                  interactive web page and annotated UI overlays
 eval/                  live Jev evaluation results and unseen-repo scale runners

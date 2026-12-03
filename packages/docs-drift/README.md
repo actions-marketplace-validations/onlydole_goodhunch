@@ -145,7 +145,7 @@ jobs:
   prune:
     permissions:
       contents: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@<SHA>
+    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
     with:
       days: "14"
 ```
