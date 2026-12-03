@@ -51,12 +51,13 @@ describe("skipped docs make an incomplete scan visible", () => {
       symlinkSync("real.html", join(dir, "docs/alias.html"));
       symlinkSync("../outside.md", join(dir, "docs/away.md"));
       symlinkSync("real.html", join(dir, "docs/not-a-doc.txt"));
+      symlinkSync(".", join(dir, "docs/mirror"));
       const analysis = analyzeDeterministic("", loadRepoSnapshot(dir));
       expect(analysis.skippedDocs).toEqual([
         { path: "docs/alias.html", reason: "symlink" },
         { path: "docs/away.md", reason: "symlink" },
-        // A link under a doc root may be a directory of docs, so it counts whatever its name.
-        { path: "docs/not-a-doc.txt", reason: "symlink" },
+        // A link with no extension may be a directory of docs. A .txt link isn't a doc.
+        { path: "docs/mirror", reason: "symlink" },
       ]);
     });
   });

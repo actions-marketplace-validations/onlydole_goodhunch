@@ -126,7 +126,7 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
     });
   }
 
-  test("the check reports every listed symlink as skipped, and the run is neutral", async () => {
+  test("the check reports each listed symlink that could be a doc as skipped, and the run is neutral", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docs-drift-symlinks-"));
     try {
       const repo = join(dir, "repo");
@@ -151,10 +151,7 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
       ]);
       expect(code).toBe(0);
       const report = JSON.parse(readFileSync(out("report.json"), "utf8"));
-      expect(report.deterministic.skippedDocs).toEqual([
-        { path: "docs/guide.html", reason: "symlink" },
-        { path: "src/link.ts", reason: "symlink" },
-      ]);
+      expect(report.deterministic.skippedDocs).toEqual([{ path: "docs/guide.html", reason: "symlink" }]);
       expect(JSON.parse(readFileSync(out("check-run.json"), "utf8")).conclusion).toBe("neutral");
 
     } finally {
@@ -234,19 +231,32 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
     expect(run.conclusion).toBe("neutral");
   });
 
-  test("any symlink at all is a skipped doc, whatever its name, so the check goes neutral", async () => {
-    for (const link of ["docs", "Docs", "documentation", "site", "./website", "src/link.ts", "testdata/docs", "docs/img/logo.png"]) {
-      const run = await checkWithSymlinks(`${link}\0`, ["--doc-glob", "site/pages/**/*.html"]);
+  test("a symlink named like a doc or with no extension is a skipped doc, so the check goes neutral", async () => {
+    const links = ["docs", "Docs", "documentation", "site", "./website", ".github", "testdata/docs", "guide.MD", "a/page.htm", "notes.markdown", "site/pages/x.txt"];
+    for (const link of links) {
+      const run = await checkWithSymlinks(`${link}\0`, ["--doc-glob", "site/pages/**/*.txt"]);
       expect(run.code).toBe(0);
       expect(run.report.deterministic.skippedDocs).toEqual([{ path: link, reason: "symlink" }]);
       expect(run.conclusion).toBe("neutral");
     }
   });
 
-  test("--exclude never drops a listed symlink", async () => {
-    const run = await checkWithSymlinks("vendor/docs\0", ["--exclude", "vendor"]);
-    expect(run.report.deterministic.skippedDocs).toEqual([{ path: "vendor/docs", reason: "symlink" }]);
+  test("a symlink with a non-doc extension doesn't make the check neutral", async () => {
+    for (const link of ["src/link.ts", "docs/img/logo.png", "bin/tool.sh", "config/app.json"]) {
+      const run = await checkWithSymlinks(`${link}\0`);
+      expect(run.code).toBe(0);
+      expect(run.report.deterministic.skippedDocs).toEqual([]);
+      expect(run.conclusion).toBe("success");
+    }
+  });
+
+  test("--exclude drops a listed symlink", async () => {
+    const run = await checkWithSymlinks("vendor/docs\0docs\0", ["--exclude", "vendor"]);
+    expect(run.report.deterministic.skippedDocs).toEqual([{ path: "docs", reason: "symlink" }]);
     expect(run.conclusion).toBe("neutral");
+    const excluded = await checkWithSymlinks("vendor/docs\0", ["--exclude", "vendor"]);
+    expect(excluded.report.deterministic.skippedDocs).toEqual([]);
+    expect(excluded.conclusion).toBe("success");
   });
 
   test("thousands of symlinks are classified in linear time", () => {

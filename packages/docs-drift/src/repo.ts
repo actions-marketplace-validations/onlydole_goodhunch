@@ -108,11 +108,11 @@ export function isExcluded(path: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => path === prefix.replace(/\/+$/, "") || path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
 }
 
-/** Drops excluded paths from the snapshot. Symlinks stay listed, so `--exclude` can't hide one. */
+/** Drops excluded paths, symlinks included, from the snapshot. */
 export function excludePaths(repo: RepoSnapshot, prefixes: readonly string[]): RepoSnapshot {
   if (prefixes.length === 0) return repo;
   const files = repo.listFiles().filter((f) => !isExcluded(f, prefixes));
-  const symlinks = repo.listSymlinks?.() ?? [];
+  const symlinks = (repo.listSymlinks?.() ?? []).filter((link) => !isExcluded(link, prefixes));
   return {
     listFiles: () => files,
     listSymlinks: () => symlinks,

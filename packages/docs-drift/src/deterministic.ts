@@ -120,7 +120,7 @@ export interface DeterministicAnalysis {
   /**
    * Docs left out of the scan, each with a reason. HTML is skipped as generated or minified
    * output, as too large, or past `maxHtmlDocs`. Any doc is skipped when the snapshot can't read
-   * it as text, and a symlinked doc is never followed.
+   * it as text, and a symlink that could be a doc or a directory of docs is never followed.
    */
   readonly skippedDocs: readonly SkippedDoc[];
 }
@@ -130,6 +130,19 @@ export interface DeterministicAnalysis {
  * `invalid-symlink-entry` a `--symlinks` entry that is absolute or has a `..` segment.
  */
 export type DocSkipReason = HtmlSkipReason | "unreadable" | "symlink" | "invalid-symlink-entry";
+
+/**
+ * Whether a symlink could stand in for docs. docs-drift never follows a link, so it can't see what
+ * one points to. A link named like a doc, matching a doc glob, or with no extension (it could be a
+ * directory of docs) is a skipped doc. Other links, such as `src/link.ts` or `img/logo.png`, are not.
+ */
+export function symlinkMayHideDocs(path: string, docGlobs?: readonly string[]): boolean {
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0) return true;
+  if (/^(?:mdx?|markdown|html?)$/i.test(base.slice(dot + 1))) return true;
+  return isDocPath(path, docGlobs);
+}
 
 /** A symlink path from a `--symlinks` list that can't be a repo path, because it is absolute or has a `..` segment. */
 export function isInvalidSymlinkEntry(path: string): boolean {
@@ -616,9 +629,10 @@ export function analyzeDeterministic(
       skippedDocs.push({ path: doc, reason: "unreadable" });
     }
   }
-  // A symlink is never followed and any one could hide docs, so every symlink is a skipped doc.
+  // A symlink is never followed, so one that could be a doc or a directory of docs is a skipped doc.
   for (const link of repo.listSymlinks?.() ?? []) {
-    skippedDocs.push({ path: link, reason: isInvalidSymlinkEntry(link) ? "invalid-symlink-entry" : "symlink" });
+    if (isInvalidSymlinkEntry(link)) skippedDocs.push({ path: link, reason: "invalid-symlink-entry" });
+    else if (symlinkMayHideDocs(link, docGlobs)) skippedDocs.push({ path: link, reason: "symlink" });
   }
   skippedDocs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
