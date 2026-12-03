@@ -154,6 +154,10 @@ describe("fitMarkdown with many open blocks", () => {
     const out = fitMarkdown(body, 65_535, "Summary truncated. See the [JSON report](https://github.com/o/r/actions/runs/1#artifacts).");
     expect(out.length).toBeLessThanOrEqual(65_535);
     expect(out.trimEnd()).toEndWith("#artifacts).");
-    expect((out.match(/<details>/g) ?? []).length).toBe((out.match(/<\/details>/g) ?? []).length);
+    // Half of those details tags sit inside a code fence, so only the other half need closing.
+    const plain = fitMarkdown("<details>\n\nx\n".repeat(20_000), 65_535, "note");
+    expect(plain.length).toBeLessThanOrEqual(65_535);
+    expect((plain.match(/<details>/g) ?? []).length).toBe((plain.match(/<\/details>/g) ?? []).length);
+    expect(plain.trimEnd()).toEndWith("note");
   });
 });
