@@ -57,6 +57,8 @@ gate options
   --json <path>       Write the JSON report to a file (stdout prints the Markdown summary instead)
   --summary <path>    Append the Markdown summary (defaults to $GITHUB_STEP_SUMMARY when set)
   --annotations       Print GitHub workflow annotations (defaults on when GITHUB_ACTIONS=true)
+  --annotations-out <path>  Write the annotations to a file instead of stdout, so a workflow can
+                      print them after it turns workflow commands back on
   --evidence <path>   JSON lines from package-diff --evidence. Each lockfile bump then needs a
                       record with matching versions and integrity
   --reviews <path>    The PR's reviews as JSON from the GitHub API. A maintainer approval of
@@ -117,6 +119,18 @@ function configFrom(values: Record<string, unknown>): Partial<GateConfig> {
 
 function readDiff(path: string, stdin: () => string): string {
   return path === "-" ? stdin() : readFileSync(path, "utf8");
+}
+
+/**
+ * Error text can quote tarball member names, review payloads, or arguments. Escaping control
+ * characters keeps each message on one log line, and escaping the second character of `::` and
+ * `##[` leaves no workflow command or legacy log command prefix anywhere in it.
+ */
+export function logSafe(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    .replace(/(?<=:):/g, "\\u003a")
+    .replace(/(?<=#)#(?=\[)/g, "\\u0023");
 }
 
 export interface CliIo {
@@ -265,6 +279,7 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
       incomplete: { type: "string", multiple: true },
       summary: { type: "string" },
       annotations: { type: "boolean" },
+      "annotations-out": { type: "string" },
       ...BLOB_OPTIONS,
       reviews: { type: "string" },
       "head-sha": { type: "string" },
@@ -288,7 +303,7 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
       });
     } catch (error) {
       if (!(error instanceof ApprovalInputError) && !(error instanceof SyntaxError)) throw error;
-      io.stderr(`warning: ignoring unreadable --reviews (${error.message})\n`);
+      io.stderr(`warning: ignoring unreadable --reviews (${logSafe(error.message)})\n`);
       approval = null;
     }
   }
@@ -324,7 +339,9 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
   const json = `${JSON.stringify(report, null, 2)}\n`;
   const summaryPath = values.summary ?? io.env.GITHUB_STEP_SUMMARY;
   if (summaryPath) appendFileSync(summaryPath, `${markdown}\n`);
-  if (values.annotations ?? io.env.GITHUB_ACTIONS === "true") {
+  if (values["annotations-out"] !== undefined) {
+    writeFileSync(values["annotations-out"], renderAnnotations(report).map((line) => `${line}\n`).join(""));
+  } else if (values.annotations ?? io.env.GITHUB_ACTIONS === "true") {
     for (const line of renderAnnotations(report)) io.stdout(`${line}\n`);
   }
   if (values.json) {
@@ -424,7 +441,7 @@ async function packageDiffCommand(args: string[], io: CliIo): Promise<number> {
     }
     return 0;
   } catch (err) {
-    io.stderr(`package-diff: ${err instanceof Error ? err.message : String(err)}\n`);
+    io.stderr(`package-diff: ${logSafe(err instanceof Error ? err.message : String(err))}\n`);
     return err instanceof IntegrityError ? 3 : 1;
   }
 }
@@ -487,7 +504,7 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
     throw new UsageError(`unknown command ${command}`);
   } catch (err) {
     if (err instanceof UsageError || (err instanceof TypeError && "code" in err && String(err.code).startsWith("ERR_PARSE_ARGS"))) {
-      io.stderr(`error: ${err.message}\n\n${USAGE}`);
+      io.stderr(`error: ${logSafe(err.message)}\n\n${USAGE}`);
       return USAGE_EXIT;
     }
     throw err;

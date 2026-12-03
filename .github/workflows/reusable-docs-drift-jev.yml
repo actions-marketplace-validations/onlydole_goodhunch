@@ -137,6 +137,18 @@ jobs:
       diff_sha256: ${{ steps.bundle.outputs.diff_sha256 }}
       parity_sha256: ${{ steps.bundle.outputs.parity_sha256 }}
     steps:
+      # With an empty job.workflow_sha or job.workflow_repository, checkout would fall back to
+      # the calling repository at the triggering commit instead of the pinned tool.
+      - name: Require a pinned tool commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ && "$WORKFLOW_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error title=docs-drift::job.workflow_sha and job.workflow_repository are missing. Run this workflow on github.com with runner 2.334.0 or later."
+            exit 1
+          fi
+
       # Every input reaches the shell through env, and is checked here before any job uses it.
       # jev and publish only run after this step passes. Values are never echoed.
       - name: Validate inputs
@@ -440,11 +452,28 @@ jobs:
     environment:
       name: ${{ inputs.environment }}
       deployment: false
+    # One keyed Jev run at a time per repository. Runs wait in line, up to 100, instead of
+    # replacing each other. A run dropped past that limit publishes nothing, which fails open.
+    concurrency:
+      group: goodhunch-keyed-docs-drift-jev
+      queue: max
     permissions:
       contents: read
     outputs:
       ran: ${{ steps.key.outputs.present }}
     steps:
+      # With an empty job.workflow_sha or job.workflow_repository, checkout would fall back to
+      # the calling repository at the triggering commit instead of the pinned tool.
+      - name: Require a pinned tool commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ && "$WORKFLOW_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error title=docs-drift::job.workflow_sha and job.workflow_repository are missing. Run this workflow on github.com with runner 2.334.0 or later."
+            exit 1
+          fi
+
       - name: Check for the API key
         id: key
         env:
@@ -487,7 +516,7 @@ jobs:
       - name: Install pinned dependencies
         if: steps.key.outputs.present == 'true'
         working-directory: tool
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: bun install --production --frozen-lockfile --ignore-scripts
 
       # The check never fails here. fail_on is applied by publish, as the check run's conclusion.
       - name: Run Jev checks
@@ -555,6 +584,18 @@ jobs:
       pull-requests: read # confirm the PR before publishing
       checks: write # publish the check run on the PR head
     steps:
+      # With an empty job.workflow_sha or job.workflow_repository, checkout would fall back to
+      # the calling repository at the triggering commit instead of the pinned tool.
+      - name: Require a pinned tool commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ && "$WORKFLOW_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error title=docs-drift::job.workflow_sha and job.workflow_repository are missing. Run this workflow on github.com with runner 2.334.0 or later."
+            exit 1
+          fi
+
       - name: Check out the pinned tool
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

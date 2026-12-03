@@ -82,6 +82,11 @@ jobs:
     environment:
       name: ${{ inputs.environment }}
       deployment: false
+    # One keyed triage at a time per repository. Runs wait in line, up to 100, instead of
+    # replacing each other. A run dropped past that limit escalates through the label job.
+    concurrency:
+      group: goodhunch-keyed-sec-triage
+      queue: max
     permissions:
       contents: read # check out the reported repository
       issues: read # read the reported issue
@@ -93,6 +98,18 @@ jobs:
       ISSUE_NUMBER: ${{ inputs.issue_number || github.event.issue.number }}
       REPORT_PATH: ${{ inputs.report_path }}
     steps:
+      # With an empty job.workflow_sha or job.workflow_repository, checkout would fall back to
+      # the calling repository at the triggering commit and run that code next to the key.
+      - name: Require a pinned tool commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ && "$WORKFLOW_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error title=sec-triage::job.workflow_sha and job.workflow_repository are missing. Run this workflow on github.com with runner 2.334.0 or later."
+            exit 1
+          fi
+
       # Every input reaches the shell through env, and is checked here. Values are never echoed.
       - name: Validate inputs
         env:
@@ -135,7 +152,7 @@ jobs:
 
       - name: Install pinned dependencies without lifecycle scripts
         working-directory: tool
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: bun install --production --frozen-lockfile --ignore-scripts
 
       - name: Collect report
         id: collect
@@ -301,15 +318,22 @@ jobs:
     steps:
       # The lane crosses a job boundary, so it is checked again against the three known lanes.
       # An empty or unknown value, which is what a failed triage job leaves, escalates.
+      # The inputs are checked again too, so a dispatch that names both an issue and a report
+      # file never writes to the issue.
       - name: Resolve the lane
         id: lane
         env:
           TRIAGE_RESULT: ${{ needs.triage.result }}
           TRIAGE_LANE: ${{ needs.triage.outputs.lane }}
+          REPORT_PATH: ${{ inputs.report_path }}
         run: |
           set -euo pipefail
           if [ -n "$ISSUE_NUMBER" ] && ! [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]]; then
             echo "::error title=sec-triage::issue_number must be an issue number in digits."
+            exit 1
+          fi
+          if [ -n "$ISSUE_NUMBER" ] && [ -n "$REPORT_PATH" ]; then
+            echo "::error title=sec-triage::Pass issue_number or report_path, not both."
             exit 1
           fi
           lane="escalate-deep-review"

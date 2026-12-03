@@ -1,0 +1,8 @@
+# actionlint 1.7.12 predates two GitHub features these workflows use. The concurrency `queue` key
+# (May 2026) lets keyed runs wait in line instead of replacing each other. The job.workflow_sha
+# and job.workflow_repository properties (runner 2.334.0) pin the tool a reusable workflow runs.
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
+      - 'property "workflow_(sha|repository)" is not defined in object type'
