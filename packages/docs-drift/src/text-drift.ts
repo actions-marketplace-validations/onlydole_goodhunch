@@ -1,6 +1,7 @@
 import {
   decideBand,
   decideOnFailure,
+  evaluateSafely,
   noul,
   runChunkAblation,
   type BandDecision,
@@ -575,7 +576,8 @@ export async function evaluateTextDrift(input: TextDriftInput, options: TextDrif
 
   const { request, plan, truncated } = buildTextDriftRequest(input, options.model ?? TEXT_MODEL);
   const projectedInputTokens = estimateTokens(JSON.stringify(request));
-  const outcome = await options.runner.evaluate(
+  const outcome = await evaluateSafely(
+    options.runner,
     request,
     options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : undefined,
   );

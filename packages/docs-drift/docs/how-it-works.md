@@ -89,7 +89,7 @@ open out/overlays/lantern-settings-label__docs__img__settings.overlay.svg
 
 ### Image formats
 
-The pixel diff and PNG annotation decode 8-bit, non-interlaced PNGs. JPEG screenshots still go to Jev and get SVG overlays, but they skip the pixel diff. docs-drift skips screenshots over 20 MB, and marks a PNG invalid before decoding it when it's over 40 million pixels, its image data is shorter than the header promises, or it inflates past the largest size its dimensions allow. A file that isn't a readable PNG or JPEG becomes an `invalid-image` result and routes to `uncertain` without a Jev call.
+The pixel diff and PNG annotation decode 8-bit, non-interlaced PNGs. JPEG screenshots still go to Jev and get SVG overlays, but they skip the pixel diff. docs-drift skips screenshots over 20 MB, and marks a PNG invalid before decoding it when it's over 40 million pixels, its image data is shorter than the header promises, or it inflates past the largest size its dimensions allow. A file that isn't a readable PNG or JPEG becomes an `invalid-image` result and routes to `uncertain` without a Jev call. Each pair is compared once, and the result goes to Jev with it. At most 25 changed pairs go to Jev, and once that cap is full any later pair that isn't byte-identical is listed as `over-limit` before it is decoded. A second budget caps the comparison itself at 200 pairs and 400 million decoded pixels, counted from the PNG headers, and pairs past it are listed as `over-limit` too.
 
 ## Failure handling
 

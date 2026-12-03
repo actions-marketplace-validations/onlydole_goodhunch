@@ -254,12 +254,12 @@ From the repository root, `bun install`, `bun run typecheck`, and `bun test` ins
 
 ## Workflow details
 
-`.github/workflows/sec-triage.yml` runs on `ubuntu-latest` with Bun 1.4.4, a 10-minute job timeout, and a 5-minute timeout on the triage step.
+`.github/workflows/sec-triage.yml` calls `.github/workflows/reusable-sec-triage.yml` from the same commit, which is the workflow adopters call. Its jobs run on `ubuntu-latest` with Bun 1.4.4, a 10-minute timeout on the triage job, and a 5-minute timeout on the triage step. The triage job holds the key with a read-only token. A separate label job has no key and is the only job that can write to issues.
 
 - The job runs when an issue opens with the `security-report` label, when someone adds that label, or on manual dispatch.
 - A dispatch takes `issue_number` or `report_path`, never both. `issue_number` has to be numeric. `report_path` has to be a plain relative path to exactly one regular file Git tracks.
-- The triage step runs with `--repo .`, the repository name as `--project`, and `issue-<number>` or `dispatch-<run id>` as `--report-id`.
+- The triage step runs the tool from its own checkout at the workflow's commit, with `--repo` set to the repository checkout, the repository name as `--project`, and `issue-<number>` or `dispatch-<run id>` as `--report-id`. Workflow commands stay off while it prints output derived from the report.
 - The job summary and a run artifact kept for 30 days hold `triage.json` and `reply.md`.
-- When the run targets an issue, the workflow applies `sec-triage:<lane>`, creates or updates that label, and removes the other two lane labels.
+- When the run targets an issue, the label job applies `sec-triage:<lane>`, creates or updates that label, and removes the other two lane labels. It accepts only the three known lanes, and anything else escalates.
 - The workflow posts `reply.md` as an issue comment only when the run targets an issue, the triage step succeeded, the lane is `request-repro-template`, the template's audience is `reporter`, and the repository variable `SEC_TRIAGE_POST_COMMENT` is `true`. A `report_path` dispatch has no issue, so it gets no label and no comment.
 - When the triage step fails, including a missing `TYPESAFE_API_KEY` or a fail-closed exit 3, the workflow uses `escalate-deep-review` as the lane, labels the issue when the run targets one, and marks the run failed.
