@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, gitRepo } from "./helpers.ts";
 
-const WORKFLOW = join(import.meta.dir, "..", "..", "..", ".github", "workflows", "sec-triage.yml");
+// The in-repo sec-triage.yml calls this reusable workflow, so its Collect report step is the one that runs.
+const WORKFLOW = join(import.meta.dir, "..", "..", "..", ".github", "workflows", "reusable-sec-triage.yml");
 
 function collectStepScript(): string {
   const lines = readFileSync(WORKFLOW, "utf8").split("\n");
@@ -20,8 +21,11 @@ function collectStepScript(): string {
 }
 
 function dispatch(root: string, reportPath: string) {
-  const workspace = realpathSync(root);
   const temp = mkdtempSync(join(tmpdir(), "sec-triage-dispatch-"));
+  // The reusable workflow checks the reported repository out at $GITHUB_WORKSPACE/repo.
+  const workspace = join(temp, "workspace");
+  mkdirSync(workspace);
+  symlinkSync(realpathSync(root), join(workspace, "repo"));
   const envFile = join(temp, "env");
   writeFileSync(envFile, "");
   const proc = spawnSync("bash", ["-eo", "pipefail", "-c", collectStepScript()], {
@@ -70,5 +74,42 @@ describe("dispatch report_path reads the Git index by exact literal path", () =>
     expect(ok.status).toBe(0);
     expect(ok.copied.length).toBe(1);
     expect(readFileSync(ok.copied[0] ?? "", "utf8")).toBe("# tracked\n");
+  });
+});
+
+function resolveLaneScript(): string {
+  const lines = readFileSync(WORKFLOW, "utf8").split("\n");
+  const start = lines.findIndex((l) => l.trim() === "- name: Resolve the lane");
+  const runAt = lines.findIndex((l, i) => i > start && l.trim() === "run: |");
+  const body: string[] = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line.trim().length > 0 && !line.startsWith("          ")) break;
+    body.push(line.slice(10));
+  }
+  return body.join("\n");
+}
+
+function resolveLane(issueNumber: string, reportPath: string) {
+  const temp = mkdtempSync(join(tmpdir(), "sec-triage-label-"));
+  const output = join(temp, "output");
+  writeFileSync(output, "");
+  const proc = spawnSync("bash", ["-eo", "pipefail", "-c", resolveLaneScript()], {
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_OUTPUT: output, ISSUE_NUMBER: issueNumber, REPORT_PATH: reportPath, TRIAGE_RESULT: "failure", TRIAGE_LANE: "" },
+  });
+  return { status: proc.status, output: readFileSync(output, "utf8") };
+}
+
+describe("the label job refuses a dispatch that names an issue and a report file", () => {
+  test("both inputs stop the job before any label is chosen", () => {
+    const run = resolveLane("12", "reports/demo.md");
+    expect(run.status).not.toBe(0);
+    expect(run.output).toBe("");
+  });
+
+  test("an issue alone still escalates a failed triage", () => {
+    const run = resolveLane("12", "");
+    expect(run.status).toBe(0);
+    expect(run.output).toBe("lane=escalate-deep-review\n");
   });
 });

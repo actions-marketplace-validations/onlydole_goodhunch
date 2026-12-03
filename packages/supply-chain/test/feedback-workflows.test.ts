@@ -31,22 +31,23 @@ function jobs(file: string): Record<string, Job> {
 
 describe("supply-chain sticky comment job", () => {
   for (const file of ["supply-chain.yml", "reusable-supply-chain.yml"]) {
-    test(`${file} keeps the key-holding gate read-only and gives write only to the keyless comment job`, () => {
+    test(`${file} keeps the key-holding analysis read-only and gives write only to the keyless comment job`, () => {
       const j = jobs(file);
-      expect(j.gate!.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+      const analysis = file === "supply-chain.yml" ? "analyze" : "gate";
+      expect(j[analysis]!.permissions).toEqual({ contents: "read", "pull-requests": "read" });
       expect(j.comment!.permissions).toEqual({ contents: "read", "pull-requests": "write" });
-      expect(j.comment!.needs).toBe("gate");
+      expect(j.comment!.needs).toBe(analysis);
       expect(j.comment!.if).toContain(file === "supply-chain.yml" ? "vars.SUPPLY_CHAIN_STICKY_COMMENT == 'true'" : "inputs.sticky_comment");
       // It runs after a failing gate too, but only once the gate produced a real decision.
       expect(j.comment!.if).toContain("always()");
-      expect(j.comment!.if).toContain("needs.gate.outputs.decision");
+      expect(j.comment!.if).toContain(`needs.${analysis}.outputs.decision`);
       const text = JSON.stringify(j.comment);
       expect(text).not.toContain("TYPESAFE_API_KEY");
       const checkout = j.comment!.steps!.find((s) => String(s.uses).startsWith("actions/checkout@"))!;
       expect(checkout.with!["persist-credentials"]).toBe(false);
       expect(String(checkout.with!.ref)).not.toContain("head");
       // The gate step passes run context, so the job summary links findings to the head commit.
-      const gate = j.gate!.steps!.find((s) => s.name === "Run gate")!;
+      const gate = j[analysis]!.steps!.find((s) => s.name === "Run gate")!;
       for (const flag of ['"--repo-slug=$GITHUB_REPOSITORY"', '"--run-id=$GITHUB_RUN_ID"', '"--number=$PR_NUMBER"', '"--head-sha=$HEAD_SHA"']) {
         expect(gate.run).toContain(flag);
       }

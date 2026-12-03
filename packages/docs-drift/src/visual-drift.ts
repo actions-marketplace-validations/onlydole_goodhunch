@@ -2,6 +2,7 @@ import {
   box,
   decideBand,
   decideOnFailure,
+  evaluateSafely,
   image,
   noul,
   withAssets,
@@ -78,6 +79,8 @@ export interface VisualDriftInput {
   readonly imagePath: string;
   readonly stored: Uint8Array;
   readonly fresh: Uint8Array;
+  /** The result of `analyzeScreenshotPair` with default pixel options, when the caller already ran it. */
+  readonly deterministic?: VisualDeterministic;
 }
 
 export interface VisualDriftOptions {
@@ -156,6 +159,29 @@ function decodeOrClassify(bytes: Uint8Array, label: string) {
     if (err instanceof UnsupportedPngError) throw err;
     throw new Error(`${label} is not a readable PNG (${err instanceof Error ? err.message : String(err)})`);
   }
+}
+
+/** Pixel changes at or below this share of a same-size image count as capture noise. */
+export const DEFAULT_NOISE_RATIO = 0.0005;
+
+/**
+ * Whether a pair still needs Jev after the deterministic byte and pixel comparison. Unreadable,
+ * byte-identical, and noise-only pairs are settled without it.
+ */
+export function pairNeedsJev(deterministic: VisualDeterministic, noiseRatio = DEFAULT_NOISE_RATIO): boolean {
+  if (deterministic.invalid !== null || deterministic.identical) return false;
+  const diff = deterministic.pixelDiff;
+  return !(diff !== null && diff.sameDimensions && diff.changedRatio <= noiseRatio);
+}
+
+/** Pixels the deterministic comparison of a pair decodes, read from the PNG headers alone. */
+export function screenshotPairPixels(input: Pick<VisualDriftInput, "stored" | "fresh">): number {
+  let pixels = 0;
+  for (const bytes of [input.stored, input.fresh]) {
+    const size = readImageSize(bytes);
+    if (size?.format === "png") pixels += size.width * size.height;
+  }
+  return pixels;
 }
 
 export function analyzeScreenshotPair(input: VisualDriftInput, options: Pick<VisualDriftOptions, "pixel"> = {}): VisualDeterministic {
@@ -277,7 +303,15 @@ function unchanged(input: VisualDriftInput, deterministic: VisualDeterministic, 
 
 /** Compares a stored doc screenshot with a fresh capture. Advisory, so Jev errors fail open. */
 export async function evaluateVisualDrift(input: VisualDriftInput, options: VisualDriftOptions): Promise<VisualDriftResult> {
-  const deterministic = analyzeScreenshotPair(input, options);
+  // A comparison the caller already ran is reused only when it was made from these exact images.
+  const supplied = input.deterministic;
+  const deterministic =
+    supplied !== undefined &&
+    options.pixel === undefined &&
+    supplied.storedSha256 === sha256Hex(input.stored) &&
+    supplied.freshSha256 === sha256Hex(input.fresh)
+      ? supplied
+      : analyzeScreenshotPair(input, options);
   if (deterministic.invalid !== null) {
     const error = deterministic.invalid;
     options.log?.(`visual ${input.imagePath}: ${error}`);
@@ -292,7 +326,7 @@ export async function evaluateVisualDrift(input: VisualDriftInput, options: Visu
   if (deterministic.identical) {
     return unchanged(input, deterministic, "byte-identical capture, Jev not called");
   }
-  const noiseRatio = options.noiseRatio ?? 0.0005;
+  const noiseRatio = options.noiseRatio ?? DEFAULT_NOISE_RATIO;
   const diff = deterministic.pixelDiff;
   if (diff !== null && diff.sameDimensions && diff.changedRatio <= noiseRatio) {
     return unchanged(
@@ -304,7 +338,7 @@ export async function evaluateVisualDrift(input: VisualDriftInput, options: Visu
 
   const model = options.model ?? VISUAL_MODEL;
   const runnerOptions = { enableImages: true, timeoutMs: options.timeoutMs ?? 30_000 };
-  const outcome = await options.runner.evaluate(buildVisualCheckRequest(input, model), runnerOptions);
+  const outcome = await evaluateSafely(options.runner, buildVisualCheckRequest(input, model), runnerOptions);
   if (!outcome.ok) {
     const error = outcome.status !== undefined ? `HTTP ${outcome.status}: ${outcome.error}` : outcome.error;
     options.log?.(`visual ${input.imagePath}: Jev check failed open (${error})`);
@@ -357,7 +391,7 @@ export async function evaluateVisualDrift(input: VisualDriftInput, options: Visu
   let boxError: string | null = null;
   let boxLatency = 0;
   if (needBoxes.length > 0) {
-    const boxOutcome = await options.runner.evaluate(buildBoxRequest(input.fresh, needBoxes, diff, model), runnerOptions);
+    const boxOutcome = await evaluateSafely(options.runner, buildBoxRequest(input.fresh, needBoxes, diff, model), runnerOptions);
     boxLatency = boxOutcome.ok ? boxOutcome.meta.latencyMs : boxOutcome.latencyMs;
     if (boxOutcome.ok) {
       boxMeta = boxOutcome.meta;

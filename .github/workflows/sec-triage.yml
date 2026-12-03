@@ -1,6 +1,11 @@
 name: sec-triage
 
 # Triages security reports filed as issues with the `security-report` label, or on demand.
+# The work runs in reusable-sec-triage.yml from this same commit, so this repository runs the
+# exact workflow adopters call. Its triage job holds the key with a read-only token and prints
+# report-derived output with workflow commands off. Its label job has no key and is the only job
+# that can write to issues.
+#
 # Outputs are structured JSON, a sec-triage:<lane> label, a job summary, and (only when the
 # SEC_TRIAGE_POST_COMMENT repository variable is "true") a fixed-template reply asking the
 # reporter for a minimal reproduction. Nothing here posts AI-generated text.
@@ -22,8 +27,7 @@ on:
         required: false
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: sec-triage-${{ github.event.issue.number || inputs.issue_number || github.run_id }}
@@ -31,240 +35,20 @@ concurrency:
 
 jobs:
   triage:
+    name: sec-triage
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'security-report')) ||
       (github.event.action == 'labeled' && github.event.label.name == 'security-report')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # TYPESAFE_API_KEY lives in this environment, limited to the default branch. A repository
-    # secret would be readable by any branch that edits a pull_request workflow.
-    environment:
-      name: sec-triage
-      deployment: false
     permissions:
-      contents: read
-      issues: write
-    env:
-      ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
-    steps:
-      - name: Resolve issue target
-        id: target
-        env:
-          REPORT_PATH: ${{ inputs.report_path }}
-        run: |
-          set -euo pipefail
-          if [ -n "${ISSUE_NUMBER:-}" ] && ! [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]]; then
-            echo "::error::issue_number must be numeric"
-            exit 1
-          fi
-          if [ -n "${ISSUE_NUMBER:-}" ] && [ -n "${REPORT_PATH:-}" ]; then
-            echo "::error::Pass issue_number or report_path, not both"
-            exit 1
-          fi
-          if [ -n "${ISSUE_NUMBER:-}" ]; then
-            echo "issue_target=$ISSUE_NUMBER" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Collect report
-        id: collect
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPORT_PATH: ${{ inputs.report_path }}
-        run: |
-          set -euo pipefail
-          WORK_DIR="$RUNNER_TEMP/sec-triage"
-          mkdir -p "$WORK_DIR"
-          echo "WORK_DIR=$WORK_DIR" >> "$GITHUB_ENV"
-          if [ -n "${REPORT_PATH:-}" ]; then
-            case "$REPORT_PATH" in
-              /*|./*|../*|*/./*|*/../*|*/.|*/..|.|..|*//*|*/|*$'\n'*)
-                echo "::error::report_path must be a plain path relative to the repository root"
-                exit 1
-                ;;
-            esac
-            entries=()
-            while IFS= read -r -d '' entry; do entries+=("$entry"); done \
-              < <(git -C "$GITHUB_WORKSPACE" ls-files -s -z -- ":(literal)$REPORT_PATH")
-            if [ "${#entries[@]}" -ne 1 ] || [ "${entries[0]#*$'\t'}" != "$REPORT_PATH" ]; then
-              echo "::error::report_path must name exactly one file tracked by Git"
-              exit 1
-            fi
-            read -r mode blob _ <<< "${entries[0]%%$'\t'*}"
-            case "$mode" in
-              100644|100755) ;;
-              *) echo "::error::report_path must be a regular tracked file"; exit 1 ;;
-            esac
-            case "$REPORT_PATH" in
-              *.json) dest="$WORK_DIR/report.json" ;;
-              *) dest="$WORK_DIR/report.md" ;;
-            esac
-            git -C "$GITHUB_WORKSPACE" cat-file blob "$blob" > "$dest"
-            echo "REPORT_FILE=$dest" >> "$GITHUB_ENV"
-          elif [ -n "${ISSUE_NUMBER:-}" ]; then
-            gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body \
-              --jq '"# " + .title + "\n\n" + (.body // "")' > "$WORK_DIR/report.md"
-            echo "REPORT_FILE=$WORK_DIR/report.md" >> "$GITHUB_ENV"
-          else
-            echo "::error::Provide issue_number or report_path"
-            exit 1
-          fi
-
-      - name: Triage report
-        id: triage
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-        run: |
-          set -euo pipefail
-          if [ -n "${ISSUE_NUMBER:-}" ]; then report_id="issue-$ISSUE_NUMBER"; else report_id="dispatch-$GITHUB_RUN_ID"; fi
-          workflow_ref="${GITHUB_WORKFLOW_REF:-}"
-          workflow_ref="${workflow_ref%%@*}"
-          bun packages/sec-triage/src/cli.ts triage "$REPORT_FILE" \
-            --repo . \
-            --project "${GITHUB_REPOSITORY#*/}" \
-            --report-id "$report_id" \
-            --format summary \
-            --out "$WORK_DIR/triage.json" \
-            --template-out "$WORK_DIR/reply.md" \
-            --summary-out "$WORK_DIR/summary.md" \
-            "--repo-slug=$GITHUB_REPOSITORY" \
-            "--run-id=$GITHUB_RUN_ID" \
-            "--head-sha=$(git rev-parse HEAD 2> /dev/null || true)" \
-            "--workflow-file=${workflow_ref##*/}" \
-            ${ISSUE_NUMBER:+"--number=$ISSUE_NUMBER"}
-
-      - name: Decide lane
-        id: lane
-        env:
-          TRIAGE_OUTCOME: ${{ steps.triage.outcome }}
-        run: |
-          set -euo pipefail
-          lane="escalate-deep-review"
-          if [ "$TRIAGE_OUTCOME" = "success" ] && [ -s "$WORK_DIR/triage.json" ]; then
-            lane="$(jq -r '.result.lane // "escalate-deep-review"' "$WORK_DIR/triage.json")"
-          else
-            echo "::warning::sec-triage did not finish, so the report fails closed to escalate-deep-review."
-          fi
-          case "$lane" in
-            fast-track-maintainer|request-repro-template|escalate-deep-review) ;;
-            *) lane="escalate-deep-review" ;;
-          esac
-          echo "lane=$lane" >> "$GITHUB_OUTPUT"
-
-      - name: Write job summary
-        if: always()
-        env:
-          LANE: ${{ steps.lane.outputs.lane || 'escalate-deep-review' }}
-        run: |
-          {
-            # The maintainer summary is a fixed template. It goes only here and to the artifact,
-            # never to the issue. The reporter reply, when there is one, is collapsed below it.
-            if [ -s "$WORK_DIR/summary.md" ]; then
-              cat "$WORK_DIR/summary.md"
-              if [ -s "$WORK_DIR/reply.md" ] && [ "$(jq -r '.template.audience // ""' "$WORK_DIR/triage.json" 2> /dev/null)" = reporter ]; then
-                echo
-                echo "<details><summary>Fixed-template reply for the reporter (reply.md)</summary>"
-                echo
-                cat "$WORK_DIR/reply.md"
-                echo
-                echo "</details>"
-              fi
-            else
-              echo "## sec-triage lane \`$LANE\`"
-              echo
-              if [ -s "$WORK_DIR/reply.md" ]; then
-                cat "$WORK_DIR/reply.md"
-              else
-                echo "Triage did not produce a template. Review this report by hand."
-              fi
-            fi
-            # The result quotes the reporter, so the fence is tildes, one longer than the longest
-            # run of tildes in the JSON and at least four. Nothing in the report can close it. A
-            # run over 64 tildes is left to the artifact.
-            if [ -s "$WORK_DIR/triage.json" ] && jq '.result' "$WORK_DIR/triage.json" > "$WORK_DIR/result.json"; then
-              longest="$({ grep -o '~\{1,\}' "$WORK_DIR/result.json" || true; } | awk '{ if (length($0) > n) n = length($0) } END { print n + 0 }')"
-              echo
-              if [ "$longest" -gt 64 ]; then
-                echo "The structured result is in the triage artifact."
-              else
-                fence="$(printf '%*s' "$(( longest < 3 ? 4 : longest + 1 ))" '' | tr ' ' '~')"
-                echo "<details><summary>Structured result</summary>"
-                echo
-                echo "${fence}json"
-                cat "$WORK_DIR/result.json"
-                echo "$fence"
-                echo
-                echo "</details>"
-              fi
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Label issue
-        if: always() && steps.target.outputs.issue_target != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ steps.target.outputs.issue_target }}
-          LANE: ${{ steps.lane.outputs.lane || 'escalate-deep-review' }}
-        run: |
-          set -euo pipefail
-          case "$LANE" in
-            fast-track-maintainer) color="b60205" ;;
-            escalate-deep-review) color="fbca04" ;;
-            *) color="c5def5" ;;
-          esac
-          gh label create "sec-triage:$LANE" --repo "$GITHUB_REPOSITORY" --color "$color" --force \
-            --description "Set by the sec-triage workflow"
-          gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "sec-triage:$LANE"
-          current="$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')"
-          for other in fast-track-maintainer request-repro-template escalate-deep-review; do
-            if [ "$other" != "$LANE" ] && grep -qxF "sec-triage:$other" <<< "$current"; then
-              gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "sec-triage:$other"
-            fi
-          done
-
-      - name: Post reproduction request
-        if: >-
-          steps.target.outputs.issue_target != '' &&
-          steps.triage.outcome == 'success' &&
-          steps.lane.outputs.lane == 'request-repro-template' &&
-          vars.SEC_TRIAGE_POST_COMMENT == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ steps.target.outputs.issue_target }}
-        run: |
-          set -euo pipefail
-          test "$(jq -r '.template.audience' "$WORK_DIR/triage.json")" = "reporter"
-          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$WORK_DIR/reply.md"
-
-      - name: Upload triage artifacts
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sec-triage-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/sec-triage/triage.json
-            ${{ runner.temp }}/sec-triage/reply.md
-            ${{ runner.temp }}/sec-triage/summary.md
-          if-no-files-found: warn
-          retention-days: 30
-
-      - name: Fail the run when triage failed closed
-        if: steps.triage.outcome != 'success'
-        run: |
-          echo "::error::sec-triage failed closed. The report was labeled escalate-deep-review for human review."
-          exit 1
+      contents: read # check out this repository and the tool at this commit
+      issues: write # only the reusable label job uses it, and that job has no key
+    # The ./ form lets actionlint check these inputs and secrets against the called workflow.
+    # Move to $/ once actionlint reads it (rhysd/actionlint#711). Both resolve to this commit.
+    uses: ./.github/workflows/reusable-sec-triage.yml # zizmor: ignore[self-repository]
+    with:
+      issue_number: ${{ inputs.issue_number || '' }}
+      report_path: ${{ inputs.report_path || '' }}
+      post_comment: ${{ vars.SEC_TRIAGE_POST_COMMENT == 'true' }}
+    secrets:
+      TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
