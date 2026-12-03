@@ -19,9 +19,9 @@ Open [`docs/index.html`](docs/index.html) (or visit [onlydole.dev/goodhunch](htt
 
 ## Visual drift in action
 
-Running `@goodhunch/docs-drift` live on `jev-1.14.0` against headless Chrome captures of a dashboard catches a renamed primary button (`p = 0.99`), a layout shift (`p = 1.00`), clipped button text (`p = 0.98`), and low-contrast labels (`p = 0.96`). The unchanged control screen matches by byte hash and skips Jev at $0.00.
+Running `@goodhunch/docs-drift` live on `jev-1.14.0` against headless Chrome captures of a dashboard catches a renamed primary button (`p = 0.99`), a layout shift (`p = 1.00`), clipped button text (`p = 0.98`), and low-contrast labels (`p = 0.97`). The unchanged control screen matches by byte hash and skips Jev at $0.00.
 
-| Renamed button (`p = 0.99`) | Clipped button and contrast regression (`p = 0.98`, `p = 0.96`) |
+| Renamed button (`p = 0.99`) | Clipped button and contrast regression (`p = 0.98`, `p = 0.97`) |
 | --- | --- |
 | ![Live Jev overlay on renamed settings buttons](docs/assets/docs__img__cluster-settings.annotated.png) | ![Live Jev overlay on clipped button and low-contrast labels](docs/assets/docs__img__deploy-form.annotated.png) |
 
