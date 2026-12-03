@@ -6,6 +6,7 @@
 //
 //   bun demo/site-data.ts          rewrite docs/assets/site-data.json
 //   bun demo/site-data.ts --check  exit 1 when the checked-in file is stale
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { JEV_INPUT_USD_PER_MILLION, type BoxCoordinates } from "../packages/core/src/index.ts";
@@ -32,9 +33,43 @@ export interface RecordedCheck {
 export const CAPTURE_SCRIPT = "demo/capture-ui-screenshots.ts";
 
 /**
- * One claim about what changed on a screen. buildSiteData checks each one against the before and
- * after HTML that demo/capture-ui-screenshots.ts renders, then builds the caption from the facts
- * alone, so the caption can't say anything the capture source doesn't show.
+ * The sha256 of every file that decides what the demo captures show. That is the capture script,
+ * which holds each screen's HTML and CSS, and the before and after PNGs it wrote. A person checked
+ * the captions in SCREENS against these exact bytes. When any of them changes, even by whitespace,
+ * the build and `--check` fail until someone reviews the captions again and updates the hashes.
+ */
+export const CAPTURE_INPUTS_SHA256: Readonly<Record<string, string>> = {
+  "demo/capture-ui-screenshots.ts": "c2424cdc5f27f95959fd6ef497d6491ea7e81a089c47780245d6cdb5e8573621",
+  "demo/ui-drift/repo/docs/img/cluster-settings.png": "68e80c7e4840780d2b97120c3f5dc6f001931e766887e66beab996edf9f1bd5d",
+  "demo/ui-drift/fresh/docs/img/cluster-settings.png": "803e9e8b48108fffd806651e69167638181fb13b82cece897ae219ba99a1b6d1",
+  "demo/ui-drift/repo/docs/img/deploy-form.png": "66325a0ed794ea199a43b093a2ede96e13b81cfb4e823ef1293089fb85dda027",
+  "demo/ui-drift/fresh/docs/img/deploy-form.png": "b5bf084ebd7b99ccdada212f263d270e6c7b737bd1bb23a8621628fc1c2ae13b",
+  "demo/ui-drift/repo/docs/img/overview.png": "a8d313098381c552b59deb27f2896bfcacf889754cbc2bca8b987403fdbbb2c1",
+  "demo/ui-drift/fresh/docs/img/overview.png": "ca56fe727cb61e874758ca91159699c7bf3082b03ebb90ba4736675f998bf028",
+  "demo/ui-drift/repo/docs/img/audit-log.png": "2f2f08ee54ecb82149ac85f7896425401245c6270d40dc841efbafbec59df1c9",
+  "demo/ui-drift/fresh/docs/img/audit-log.png": "2f2f08ee54ecb82149ac85f7896425401245c6270d40dc841efbafbec59df1c9",
+};
+
+/** Fails unless every capture input for `screens` is pinned and matches its pinned hash. */
+function checkCaptureInputs(root: string, screens: readonly ScreenSpec[]): void {
+  const paths = [CAPTURE_SCRIPT, ...screens.flatMap((s) => ["repo", "fresh"].map((side) => `demo/ui-drift/${side}/docs/img/${s.id}.png`))];
+  const changed = paths.flatMap((path) => {
+    const actual = createHash("sha256").update(readBytes(root, path)).digest("hex");
+    return CAPTURE_INPUTS_SHA256[path] === actual ? [] : [`${path} is now ${actual}`];
+  });
+  if (changed.length > 0) {
+    throw new Error(
+      `Capture inputs changed since the captions in demo/site-data.ts were reviewed. ${changed.join(". ")}. ` +
+        "Check every caption in SCREENS against the new captures, then put the new hashes in CAPTURE_INPUTS_SHA256 and run bun run site-data.",
+    );
+  }
+}
+
+/**
+ * One claim about what changed on a screen. buildSiteData checks what plain string matching can
+ * against the before and after HTML that demo/capture-ui-screenshots.ts renders, then builds the
+ * caption from the facts alone. CAPTURE_INPUTS_SHA256 covers the rest, because any change to the
+ * captures sends the captions back for review.
  */
 export type ScreenFact =
   /** A button's text changed from `from` to `to`. */
@@ -42,8 +77,8 @@ export type ScreenFact =
   /** A banner whose text contains `name` now sits above the page header. */
   | { readonly kind: "banner"; readonly name: string; readonly text: string }
   /**
-   * The button with this label is now clipped. Its fixed width, less padding, is narrower than the
-   * label can be, and it hides overflow on one line without an ellipsis.
+   * The button with this label is now clipped. The build checks only that the label is on both
+   * screens. Whether it clips was reviewed by eye against the pinned captures.
    */
   | { readonly kind: "clipped"; readonly label: string }
   /** Text inside `selector` now uses a color with under 1.5:1 contrast against the page. */
@@ -149,11 +184,6 @@ interface CaptureCase {
   readonly before: string;
   readonly after: string;
   readonly pageBackground: string;
-  /**
-   * Every CSS the after page renders with. That is the capture script's BASE_CSS, the extra CSS the
-   * case passes to renderPage, and any `<style>` element in the after HTML.
-   */
-  readonly stylesheet: string;
 }
 
 function decodeCaptureHtml(html: string): string {
@@ -169,42 +199,6 @@ function templateAfter(block: string, marker: string, caseId: string): string {
   return decodeCaptureHtml(block.slice(open + 1, close));
 }
 
-/** The text of the string literal that starts at `source[open]`, or null when there is none. */
-function literalAt(source: string, open: number): string | null {
-  const quote = source[open];
-  if (quote !== "`" && quote !== '"' && quote !== "'") return null;
-  const close = source.indexOf(quote, open + 1);
-  return close === -1 ? null : source.slice(open + 1, close);
-}
-
-/**
- * The CSS the after page renders with. The extra CSS argument of the after renderPage call has to be
- * a plain literal, and the after HTML can't interpolate anything, so no CSS escapes the check.
- */
-function afterStylesheet(source: string, block: string, after: string, caseId: string): string {
-  const baseAt = source.indexOf("const BASE_CSS = `");
-  const base = baseAt === -1 ? null : literalAt(source, baseAt + "const BASE_CSS = ".length);
-  if (base === null || base.includes("${")) throw new Error(`${CAPTURE_SCRIPT} no longer has a plain BASE_CSS template`);
-  const call = block.indexOf("afterHtml:");
-  const open = block.indexOf("`", call);
-  const close = block.indexOf("`", open + 1);
-  if (block.slice(open, close).includes("${")) throw new Error(`${CAPTURE_SCRIPT} case ${caseId} interpolates into its after HTML`);
-  let k = close + 1;
-  while (/\s/.test(block[k] ?? "")) k++;
-  const sheets = [base];
-  if (block[k] === ",") {
-    k++;
-    while (/\s/.test(block[k] ?? "")) k++;
-    if (block[k] !== ")") {
-      const extra = literalAt(block, k);
-      if (extra === null || extra.includes("${")) throw new Error(`${CAPTURE_SCRIPT} case ${caseId} passes extra CSS that isn't a plain literal`);
-      sheets.push(extra);
-    }
-  }
-  for (const m of after.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) sheets.push(m[1]!);
-  return sheets.join("\n");
-}
-
 function readCaptureCase(root: string, caseId: string): CaptureCase {
   const source = readText(root, CAPTURE_SCRIPT);
   const start = source.indexOf(`id: "${caseId}"`);
@@ -213,12 +207,10 @@ function readCaptureCase(root: string, caseId: string): CaptureCase {
   const block = source.slice(start, end === -1 ? undefined : end);
   const pageBackground = source.match(/\bbody \{[^}]*?background: (#[0-9a-f]{6});/i)?.[1];
   if (pageBackground === undefined) throw new Error(`${CAPTURE_SCRIPT} no longer sets a body background`);
-  const after = templateAfter(block, "afterHtml:", caseId);
   return {
     before: templateAfter(block, "beforeHtml:", caseId),
-    after,
+    after: templateAfter(block, "afterHtml:", caseId),
     pageBackground,
-    stylesheet: afterStylesheet(source, block, after, caseId),
   };
 }
 
@@ -235,162 +227,6 @@ function relativeLuminance(hex: string): number {
 export function contrastRatio(a: string, b: string): number {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
-}
-
-interface CssRule {
-  readonly selectors: readonly string[];
-  readonly body: string;
-}
-
-/**
- * Every style rule in a stylesheet, with the declarations written directly in its block. Rules
- * inside at-rules such as `@media` count, and a nested rule is its own rule with a relative selector.
- */
-function cssRules(css: string): CssRule[] {
-  let text = "";
-  for (let i = 0; i < css.length; ) {
-    const open = css.indexOf("/*", i);
-    if (open === -1) {
-      text += css.slice(i);
-      break;
-    }
-    text += `${css.slice(i, open)} `;
-    const close = css.indexOf("*/", open + 2);
-    i = close === -1 ? css.length : close + 2;
-  }
-  const rules: CssRule[] = [];
-  const stack: { prelude: string; body: string; from: number }[] = [];
-  let boundary = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === "{") {
-      const parent = stack.at(-1);
-      if (parent !== undefined) parent.body += text.slice(parent.from, boundary);
-      stack.push({ prelude: text.slice(boundary, i).trim(), body: "", from: i + 1 });
-      boundary = i + 1;
-    } else if (ch === "}") {
-      const block = stack.pop();
-      if (block !== undefined) {
-        block.body += text.slice(block.from, i);
-        if (!block.prelude.startsWith("@")) rules.push({ selectors: splitTopLevel(block.prelude, ","), body: block.body });
-      }
-      const parent = stack.at(-1);
-      if (parent !== undefined) parent.from = i + 1;
-      boundary = i + 1;
-    } else if (ch === ";") {
-      boundary = i + 1;
-    }
-  }
-  return rules;
-}
-
-/** Splits on `separator` outside parentheses and brackets. */
-function splitTopLevel(text: string, separator: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === "(" || ch === "[") depth++;
-    else if ((ch === ")" || ch === "]") && depth > 0) depth--;
-    else if (ch === separator && depth === 0) {
-      parts.push(text.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  parts.push(text.slice(start).trim());
-  return parts.filter((p) => p !== "");
-}
-
-/**
- * Whether a selector could match a `<button>` with only the class `cls`. Only what plainly rules the
- * button out counts against it, which is a subject type other than `button` or a class it doesn't
- * have. Ids, attributes, pseudo-classes, combinators, and anything unparsed count as a possible match.
- */
-function mayMatchButton(selector: string, cls: string): boolean {
-  let flat = "";
-  let depth = 0;
-  for (const ch of selector) {
-    if (ch === "(" || ch === "[") depth++;
-    if (depth === 0) flat += ch;
-    if ((ch === ")" || ch === "]") && depth > 0) depth--;
-  }
-  const subject = flat.trim().split(/\s*[>+~]\s*|\s+/).at(-1) ?? "";
-  const type = /^(?:[\w-]*\|)?([a-zA-Z][\w-]*)/.exec(subject)?.[1];
-  if (type !== undefined && type.toLowerCase() !== "button") return false;
-  return [...subject.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].every((m) => m[1] === cls);
-}
-
-/**
- * Properties that change whether the label fits. Width and its logical forms, overflow, wrapping,
- * text overflow, font size and spacing, flex sizing, display, and the `all` reset each can widen
- * the box or shrink the text.
- */
-const LAYOUT_PROPERTY_RE =
-  /^(?:(?:min-|max-)?(?:width|inline-size)|overflow(?:-x|-y|-inline|-block)?|white-space(?:-collapse)?|text-wrap(?:-mode)?|text-overflow|font(?:-size|-family|-stretch|-size-adjust)?|letter-spacing|word-spacing|flex(?:-basis|-grow)?|display|all)$/;
-
-/** CSS declarations from `name: value;` text, lowercased, where a later declaration wins. */
-function declarations(css: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const part of css.split(";")) {
-    const at = part.indexOf(":");
-    if (at !== -1) out.set(part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim().toLowerCase());
-  }
-  return out;
-}
-
-function pixels(value: string | undefined): number | null {
-  const m = value === undefined ? null : /^(\d+(?:\.\d+)?)px$/.exec(value);
-  return m === null ? null : Number(m[1]);
-}
-
-/**
- * The narrowest a label can render, as a floor on average glyph width. Proportional sans-serif
- * text averages about 0.5em per letter and 0.25em per space, so 0.4em and 0.2em stay below any
- * real rendering, and a label wider than this floor is wider than its box.
- */
-function minLabelWidth(label: string, fontSize: number): number {
-  const spaces = label.split(" ").length - 1;
-  return ((label.length - spaces) * 0.4 + spaces * 0.2) * fontSize;
-}
-
-/**
- * Why the after HTML doesn't clip the button labeled `label`, or null when it does. The button's
- * class rules and inline style must give a fixed pixel width, no min-width above it, hidden overflow,
- * no wrapping, and no ellipsis, and its content box must be narrower than the label can render. Any
- * other rule that could match the button and sets a layout property voids the claim, whatever its
- * specificity, so a rule this check can't rank never leaves a false caption.
- */
-function clipFailure(capture: CaptureCase, label: string): string | null {
-  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const button = new RegExp(`<button class="([\\w-]+)"(?: style="([^"]*)")?>${escaped}</button>`).exec(capture.after);
-  if (button === null) return "no button with that label";
-  const cls = button[1]!;
-  const own: string[] = [];
-  for (const rule of cssRules(capture.stylesheet)) {
-    if (rule.selectors.length === 1 && rule.selectors[0] === `.${cls}`) {
-      own.push(rule.body);
-      continue;
-    }
-    const reaching = rule.selectors.find((selector) => mayMatchButton(selector, cls));
-    if (reaching === undefined) continue;
-    const property = [...declarations(rule.body).keys()].find((p) => LAYOUT_PROPERTY_RE.test(p));
-    if (property !== undefined) return `the rule for ${reaching} sets ${property}`;
-  }
-  const css = new Map([...own.flatMap((body) => [...declarations(body)]), ...declarations(button[2] ?? "")]);
-  const width = pixels(css.get("width"));
-  if (width === null) return "no fixed pixel width";
-  const minWidth = css.get("min-width");
-  if (minWidth !== undefined && !((pixels(minWidth) ?? Infinity) <= width)) return `min-width ${minWidth} can widen it`;
-  if (!["hidden", "clip"].includes(css.get("overflow-x") ?? css.get("overflow") ?? "visible")) return "overflow is visible";
-  if (css.get("white-space") !== "nowrap") return "the label can wrap";
-  if ((css.get("text-overflow") ?? "clip") !== "clip") return "the label ends in an ellipsis";
-  const fontSize = pixels(css.get("font-size"));
-  if (fontSize === null) return "no pixel font size";
-  // The content box is at most the full width, whatever box-sizing and padding apply, so the label
-  // has to outgrow the whole width.
-  if (minLabelWidth(label, fontSize) <= width) return `a ${width}px box fits the label`;
-  return null;
 }
 
 /** The source line holding `>text<`, joined with the line before it, or undefined. */
@@ -418,13 +254,9 @@ function checkFact(screenId: string, capture: CaptureCase, fact: ScreenFact): vo
       if (!after.slice(0, at).includes('class="banner"') || at > after.indexOf('class="header"')) fail(`the ${fact.name} banner sits above the header`);
       return;
     }
-    case "clipped": {
-      const was = lineWith(before, fact.label);
-      if (was === undefined || was.includes("text-overflow:clip")) fail(`the ${fact.label} button clips its label`);
-      const why = clipFailure(capture, fact.label);
-      if (why !== null) fail(`the ${fact.label} button clips its label (${why})`);
+    case "clipped":
+      if (!has(before, fact.label) || !has(after, fact.label)) fail(`the ${fact.label} button is on both screens`);
       return;
-    }
     case "faded": {
       const now = lineWith(after, fact.text);
       const was = lineWith(before, fact.text);
@@ -861,6 +693,7 @@ function buildText(
 }
 
 export function buildSiteData(root: string, screens: readonly ScreenSpec[] = SCREENS): SiteData {
+  checkCaptureInputs(root, screens);
   const visual = buildVisual(root, screens);
   const supplyChain = buildSupplyChain(root);
   const secTriage = buildSecTriage(root);
@@ -880,7 +713,13 @@ export function renderSiteData(data: SiteData): string {
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
   const target = join(root, SITE_DATA_PATH);
-  const next = renderSiteData(buildSiteData(root));
+  let next: string;
+  try {
+    next = renderSiteData(buildSiteData(root));
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
   if (process.argv.includes("--check")) {
     let current = "";
     try {

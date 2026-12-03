@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -23,21 +23,25 @@ function decode(text: string): string {
 
 const CAPTURE_SOURCE = readFileSync(join(ROOT, CAPTURE_SCRIPT), "utf8");
 
-/** Builds the site data against a copy of the repo whose capture script is `edit` of the real one. */
-function buildWithCapture(edit: (source: string) => string) {
-  const root = mkdtempSync(join(tmpdir(), "site-data-clip-"));
+/** Builds the site data against a copy of the repo after `edit` changes files under demo. */
+function buildWithDemoEdit(edit: (demoRoot: string) => void) {
+  const root = mkdtempSync(join(tmpdir(), "site-data-pin-"));
   try {
     for (const entry of readdirSync(ROOT)) if (entry !== "demo") symlinkSync(join(ROOT, entry), join(root, entry));
-    mkdirSync(join(root, "demo"));
-    for (const entry of readdirSync(join(ROOT, "demo"))) {
-      if (`demo/${entry}` !== CAPTURE_SCRIPT) symlinkSync(join(ROOT, "demo", entry), join(root, "demo", entry));
-    }
-    writeFileSync(join(root, CAPTURE_SCRIPT), edit(CAPTURE_SOURCE));
+    cpSync(join(ROOT, "demo"), join(root, "demo"), { recursive: true });
+    edit(root);
     return buildSiteData(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+const withCapture = (edit: (source: string) => string) => () =>
+  buildWithDemoEdit((root) => {
+    const next = edit(CAPTURE_SOURCE);
+    expect(next).not.toBe(CAPTURE_SOURCE);
+    writeFileSync(join(root, CAPTURE_SCRIPT), next);
+  });
 
 describe("GitHub Pages demo data", () => {
   const data = buildSiteData(ROOT);
@@ -141,60 +145,24 @@ describe("GitHub Pages demo data", () => {
     expect(() => buildSiteData(ROOT, withFacts("audit-log", [{ kind: "removed", text: "Audit Log", noun: "title", selector: "title" }]))).toThrow();
   });
 
-  test("a clipped caption needs a fixed width narrower than the label", () => {
-    const BUTTON = '<button class="btn-primary" style="width:128px;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left">';
-    expect(CAPTURE_SOURCE).toContain(BUTTON);
-    const buildWith = (button: string) => buildWithCapture((source) => source.replace(BUTTON, button));
-    expect(buildWith(BUTTON).visual.screens.find((s) => s.id === "deploy-form")!.change).toContain("clips its label");
-    for (const style of [
-      "min-width:max-content;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left",
-      "width:128px;min-width:max-content;overflow:hidden;white-space:nowrap;text-overflow:clip",
-      "width:400px;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left",
-      "width:max-content;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:left",
-      "width:128px;overflow:hidden;text-overflow:clip;text-align:left",
-      "width:128px;overflow:visible;white-space:nowrap;text-overflow:clip;text-align:left",
-    ]) {
-      expect(() => buildWith(`<button class="btn-primary" style="${style}">`)).toThrow(/clips its label/);
-    }
-  });
-
-  test("any stylesheet rule that could reach the button and changes its layout voids the clipped caption", () => {
-    const deployChange = (edit: (source: string) => string) => {
-      expect(edit(CAPTURE_SOURCE)).not.toBe(CAPTURE_SOURCE);
-      return buildWithCapture(edit).visual.screens.find((s) => s.id === "deploy-form")!.change;
-    };
-    const withBaseCss = (css: string) => (source: string) => source.replace("const BASE_CSS = `\n", `const BASE_CSS = \`\n  ${css}\n`);
-    for (const css of [
-      "button { min-width: max-content; }",
-      "button:hover { width: 400px; }",
-      ".actions button { width: auto; }",
-      ".panel .actions > button.btn-primary { overflow: visible; }",
-      "[class] { overflow: visible; }",
-      "#deploy { max-width: none; }",
-      "* { white-space: normal !important; }",
-      "*, .x { text-overflow: ellipsis; }",
-      ".btn-primary { min-width: max-content; }",
-      ".sidebar button { font-size: 4px; }",
-      "button { flex: 1; }",
-      "button { inline-size: auto; }",
-      "@media (min-width: 1px) { button { overflow-x: visible; } }",
-    ]) {
-      expect(() => deployChange(withBaseCss(css))).toThrow(/clips its label/);
-    }
-    // The capture case can bring its own CSS too, as a <style> element or as renderPage's extra CSS.
-    const afterHtml = (edit: (block: string) => string) => (source: string) => {
-      const at = source.indexOf('id: "truncated-contrast"');
-      expect(at).not.toBe(-1);
-      const after = source.indexOf("afterHtml: renderPage(", at);
-      return source.slice(0, after) + edit(source.slice(after));
-    };
-    expect(() => deployChange(afterHtml((b) => b.replace("<main", "<style>button { width: auto }</style><main")))).toThrow(/clips its label/);
-    expect(() => deployChange(afterHtml((b) => b.replace(/`,\n    \),/, '`, "button { white-space: normal }",\n    ),')))).toThrow(/clips its label/);
-    expect(() => deployChange(afterHtml((b) => b.replace(/`,\n    \),/, "`, EXTRA_CSS,\n    ),")))).toThrow(/extra CSS that isn't a plain literal/);
-    // Rules that can't reach the button, or that leave its layout alone, keep the caption.
-    for (const css of ["div { overflow: visible; }", ".card { width: 400px; }", "button { color: red; cursor: pointer; }"]) {
-      expect(deployChange(withBaseCss(css))).toContain("clips its label");
-    }
+  test("any edit to the capture inputs fails the build until the captions are reviewed", () => {
+    const REVIEW = /changed since the captions in demo\/site-data\.ts were reviewed/;
+    // An unchanged copy builds.
+    expect(buildWithDemoEdit(() => {}).visual.screens.map((s) => s.change)).toEqual(data.visual.screens.map((s) => s.change));
+    // CSS that would unclip the button, however it's written, and an edit that changes nothing visible.
+    const withBaseCss = (css: string) => withCapture((source) => source.replace("const BASE_CSS = `\n", `const BASE_CSS = \`\n  ${css}\n`));
+    expect(withBaseCss(".btn-primary { min-inline-size: 400px }")).toThrow(REVIEW);
+    expect(withBaseCss("button { color: red; }")).toThrow(REVIEW);
+    expect(withCapture((source) => source.replace("const BASE_CSS = `", 'const EXTRA = "button { width: auto }";\nconst BASE_CSS = `'))).toThrow(REVIEW);
+    expect(withCapture((source) => `${source}\n`)).toThrow(REVIEW);
+    // A recaptured PNG counts too.
+    expect(() =>
+      buildWithDemoEdit((root) => {
+        const png = join(root, "demo/ui-drift/fresh/docs/img/deploy-form.png");
+        const bytes = readFileSync(png);
+        writeFileSync(png, Buffer.concat([bytes, Buffer.from([0])]));
+      }),
+    ).toThrow(REVIEW);
   });
 
   test("the low-contrast check uses the WCAG ratio", () => {
