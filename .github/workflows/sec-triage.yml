@@ -132,13 +132,21 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${ISSUE_NUMBER:-}" ]; then report_id="issue-$ISSUE_NUMBER"; else report_id="dispatch-$GITHUB_RUN_ID"; fi
+          workflow_ref="${GITHUB_WORKFLOW_REF:-}"
+          workflow_ref="${workflow_ref%%@*}"
           bun packages/sec-triage/src/cli.ts triage "$REPORT_FILE" \
             --repo . \
             --project "${GITHUB_REPOSITORY#*/}" \
             --report-id "$report_id" \
             --format summary \
             --out "$WORK_DIR/triage.json" \
-            --template-out "$WORK_DIR/reply.md"
+            --template-out "$WORK_DIR/reply.md" \
+            --summary-out "$WORK_DIR/summary.md" \
+            "--repo-slug=$GITHUB_REPOSITORY" \
+            "--run-id=$GITHUB_RUN_ID" \
+            "--head-sha=$(git rev-parse HEAD 2> /dev/null || true)" \
+            "--workflow-file=${workflow_ref##*/}" \
+            ${ISSUE_NUMBER:+"--number=$ISSUE_NUMBER"}
 
       - name: Decide lane
         id: lane
@@ -164,12 +172,26 @@ jobs:
           LANE: ${{ steps.lane.outputs.lane || 'escalate-deep-review' }}
         run: |
           {
-            echo "## sec-triage lane \`$LANE\`"
-            echo
-            if [ -s "$WORK_DIR/reply.md" ]; then
-              cat "$WORK_DIR/reply.md"
+            # The maintainer summary is a fixed template. It goes only here and to the artifact,
+            # never to the issue. The reporter reply, when there is one, is collapsed below it.
+            if [ -s "$WORK_DIR/summary.md" ]; then
+              cat "$WORK_DIR/summary.md"
+              if [ -s "$WORK_DIR/reply.md" ] && [ "$(jq -r '.template.audience // ""' "$WORK_DIR/triage.json" 2> /dev/null)" = reporter ]; then
+                echo
+                echo "<details><summary>Fixed-template reply for the reporter (reply.md)</summary>"
+                echo
+                cat "$WORK_DIR/reply.md"
+                echo
+                echo "</details>"
+              fi
             else
-              echo "Triage did not produce a template. Review this report by hand."
+              echo "## sec-triage lane \`$LANE\`"
+              echo
+              if [ -s "$WORK_DIR/reply.md" ]; then
+                cat "$WORK_DIR/reply.md"
+              else
+                echo "Triage did not produce a template. Review this report by hand."
+              fi
             fi
             # The result quotes the reporter, so the fence is tildes, one longer than the longest
             # run of tildes in the JSON and at least four. Nothing in the report can close it. A
@@ -237,6 +259,7 @@ jobs:
           path: |
             ${{ runner.temp }}/sec-triage/triage.json
             ${{ runner.temp }}/sec-triage/reply.md
+            ${{ runner.temp }}/sec-triage/summary.md
           if-no-files-found: warn
           retention-days: 30
 

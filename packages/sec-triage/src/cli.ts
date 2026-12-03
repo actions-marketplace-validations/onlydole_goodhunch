@@ -6,6 +6,7 @@ import { createLiveJevRunner, type JevRunner } from "@goodhunch/core";
 import { indexRepo, loadSecurityPolicy, readReportFile, verifyReport, type DeterministicFacts } from "./deterministic.ts";
 import { DEFAULT_FIXTURES_DIR, formatReplay, loadManifest, runReplay } from "./replay.ts";
 import { createFactsStubRunner } from "./stub.ts";
+import { renderMaintainerSummary, type SummaryContext } from "./summary.ts";
 import { renderTemplate, type RenderedTemplate } from "./templates.ts";
 import { DEFAULT_MODEL, DEFAULT_THRESHOLDS, triageReport, type RunMode, type TriageResult } from "./triage.ts";
 
@@ -34,6 +35,10 @@ Options
   --format <f>           json (default), markdown, or summary
   --out <file>           Write the JSON result to a file
   --template-out <file>  Write the rendered Markdown template to a file
+  --summary-out <file>   Write the maintainer summary for the job summary (triage only). It is never
+                         posted to the issue
+  --repo-slug <o/r> --run-id <id> --number <issue> --head-sha <sha> --server <url> --workflow-file <f>
+                         Run context for the maintainer summary's links
   --project <name>       Project name used in reporter templates
   --report-id <id>       Override the report id (triage) or pick a fixture (smoke)
   --concurrency <n>      Parallel Jev calls during replay (default 4)
@@ -67,6 +72,25 @@ export function resolveRunner(stub: boolean, env: Record<string, string | undefi
   };
 }
 
+function summaryContext(values: Record<string, unknown>): SummaryContext {
+  const str = (k: string) => (typeof values[k] === "string" && values[k] !== "" ? (values[k] as string) : undefined);
+  const number = str("number");
+  if (number !== undefined && !/^[1-9][0-9]{0,9}$/.test(number)) throw new UsageError("--number must be an issue number");
+  const ctx: { -readonly [K in keyof SummaryContext]?: SummaryContext[K] } = {};
+  const repo = str("repo-slug");
+  const runId = str("run-id");
+  const headSha = str("head-sha");
+  const server = str("server");
+  const workflowFile = str("workflow-file");
+  if (repo !== undefined) ctx.repo = repo;
+  if (runId !== undefined) ctx.runId = runId;
+  if (headSha !== undefined) ctx.headSha = headSha;
+  if (server !== undefined) ctx.server = server;
+  if (workflowFile !== undefined) ctx.workflowFile = workflowFile;
+  if (number !== undefined) ctx.number = Number(number);
+  return ctx;
+}
+
 export interface TriageOutput {
   readonly result: TriageResult;
   readonly facts: DeterministicFacts;
@@ -97,6 +121,13 @@ export async function main(argv: readonly string[], env: Record<string, string |
         format: { type: "string", default: "json" },
         out: { type: "string" },
         "template-out": { type: "string" },
+        "summary-out": { type: "string" },
+        "repo-slug": { type: "string" },
+        "run-id": { type: "string" },
+        number: { type: "string" },
+        "head-sha": { type: "string" },
+        server: { type: "string" },
+        "workflow-file": { type: "string" },
         project: { type: "string" },
         "report-id": { type: "string" },
         concurrency: { type: "string" },
@@ -146,6 +177,7 @@ export async function main(argv: readonly string[], env: Record<string, string |
       const json = `${JSON.stringify(output, null, 2)}\n`;
       if (values.out !== undefined) writeFileSync(values.out, json);
       if (values["template-out"] !== undefined) writeFileSync(values["template-out"], template.markdown);
+      if (values["summary-out"] !== undefined) writeFileSync(values["summary-out"], renderMaintainerSummary(result, facts, summaryContext(values)));
       if (format === "json") io.stdout(json);
       else if (format === "markdown") io.stdout(template.markdown);
       else io.stdout(`${summaryLine(output)}\n`);
