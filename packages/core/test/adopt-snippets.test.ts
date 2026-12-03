@@ -51,7 +51,8 @@ describe("docs/index.html shows the exact caller workflows from actions/README.m
 
   test("the snippets grant each call job what its reusable workflow needs", () => {
     const docs = guide.get(".github/workflows/docs-drift-jev.yml")!;
-    for (const line of ["actions: read", "checks: write", "contents: read", "pull-requests: read"]) expect(docs).toContain(`      ${line}`);
+    for (const line of ["actions: read", "checks: write", "contents: write", "pull-requests: write"]) expect(docs).toContain(`      ${line}`);
+    expect(guide.get(".github/workflows/supply-chain.yml")).toContain("      pull-requests: write");
     expect(guide.get(".github/workflows/sec-triage.yml")).toContain("      issues: write");
     expect(guide.get(".github/workflows/sec-triage.yml")).toContain("github.event.label.name == 'security-report'");
     expect(guide.get(".github/workflows/supply-chain.yml")).toContain("concurrency:\n  group: supply-chain-");

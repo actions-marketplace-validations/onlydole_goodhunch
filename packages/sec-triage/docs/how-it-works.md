@@ -223,6 +223,8 @@ The `--xray` ablation calls `runChunkAblation` over each report section with one
 
 The CLI renders the template for the lane it picks. The workflow decides whether to post the reporter template, and it posts one only when the template's audience is `reporter`.
 
+`src/summary.ts` renders a separate maintainer summary for the job summary with `--summary-out`. It reuses the deterministic checklist, adds the field table, the per-window scores linked to the checked commit, the best score each stated harm got from a supporting window, and links to the advisory form, the workflow, and the run artifact. Reporter text reaches the summary only as plain code or escaped text. The summary drops a report ID or workflow file name outside a plain pattern from the marker and the links. The summary stays under 65,535 characters by cutting at a line break and linking the JSON result. No workflow posts it.
+
 ## Shadow replay and smoke
 
 `replay` runs every fixture in `fixtures/labels.json` through the full pipeline and reports how the routing would have behaved. The replay prints recall outside the clear band, flag precision, Brier score, tie-collapse warnings from `evaluateShadowReplay`, end-to-end lane accuracy, and cost per 1,000 reports. `replay` exits 0 whatever the lanes are.
@@ -259,7 +261,7 @@ From the repository root, `bun install`, `bun run typecheck`, and `bun test` ins
 - The job runs when an issue opens with the `security-report` label, when someone adds that label, or on manual dispatch.
 - A dispatch takes `issue_number` or `report_path`, never both. `issue_number` has to be numeric. `report_path` has to be a plain relative path to exactly one regular file Git tracks.
 - The triage step runs with `--repo .`, the repository name as `--project`, and `issue-<number>` or `dispatch-<run id>` as `--report-id`.
-- The job summary and a run artifact kept for 30 days hold `triage.json` and `reply.md`.
+- The triage step passes the repository, run, issue, checked commit, and workflow file name to `--summary-out`. The job summary shows that maintainer summary, with the reporter reply collapsed under it in the reporter lane and the structured result after it. A run artifact kept for 30 days holds `triage.json`, `reply.md`, and `summary.md`.
 - When the run targets an issue, the workflow applies `sec-triage:<lane>`, creates or updates that label, and removes the other two lane labels.
 - The workflow posts `reply.md` as an issue comment only when the run targets an issue, the triage step succeeded, the lane is `request-repro-template`, the template's audience is `reporter`, and the repository variable `SEC_TRIAGE_POST_COMMENT` is `true`. A `report_path` dispatch has no issue, so it gets no label and no comment.
 - When the triage step fails, including a missing `TYPESAFE_API_KEY` or a fail-closed exit 3, the workflow uses `escalate-deep-review` as the lane, labels the issue when the run targets one, and marks the run failed.

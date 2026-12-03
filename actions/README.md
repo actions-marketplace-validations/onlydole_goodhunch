@@ -9,7 +9,7 @@ This guide adds docs-drift, sec-triage, and supply-chain to any open source repo
 | sec-triage | `.github/workflows/sec-triage.yml` | `reusable-sec-triage.yml` | Yes |
 | supply-chain | `.github/workflows/supply-chain.yml` | `reusable-supply-chain.yml` | Yes |
 
-None of these workflows posts model-generated prose. The workflows write job summaries, labels, check runs, and annotations from fixed templates.
+None of these workflows posts model-generated prose. The workflows write job summaries, labels, check runs, annotations, and an opt-in pull request comment from fixed templates.
 
 ## Before you start
 
@@ -63,8 +63,8 @@ jobs:
     permissions:
       actions: read
       checks: write
-      contents: read
-      pull-requests: read
+      contents: write
+      pull-requests: write
     uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@<SHA>
     with:
       workflow_run_id: ${{ github.event.workflow_run.id }}
@@ -73,7 +73,9 @@ jobs:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 ```
 
-The `workflows` list has to match the `name` of your stage 1 workflow. Stage 2 posts a check run named `docs-drift / jev` on the pull request head.
+The `workflows` list has to match the `name` of your stage 1 workflow. Stage 2 posts a check run named `docs-drift / jev` on the pull request head, with before and after screenshots and focus cards for any screenshot that changed.
+
+The `contents: write` grant lets the keyless `publish` job commit those images to a hidden ref, `refs/goodhunch/runs/<run_id>`, so a public pull request can show them. The `pull-requests: write` grant is for the opt-in sticky comment, which a separate keyless job writes. GitHub checks every job in a reusable workflow against your grant before the run starts, even a job that will skip, so grant both even with the comment off. The `jev` job that holds the key still gets read-only contents.
 
 | Input | Default | What it does |
 | --- | --- | --- |
@@ -85,6 +87,10 @@ The `workflows` list has to match the `name` of your stage 1 workflow. Stage 2 p
 | `low`, `high` | tool defaults | The two routing thresholds, each from 0 to 1. |
 | `fail_on` | `never` | When the check run concludes as a failure. The values are `never`, `error`, and `flag`. |
 | `exclude` | empty | One repo-relative path to ignore, such as a fixtures directory. |
+| `sticky_comment` | `false` | Keeps one comment on the pull request with the same summary as the check run, edited in place on every run. |
+| `image_hosting` | `auto` | `auto` hosts screenshots on a run ref in a public repository and uploads a focus card artifact in a private one. `none` turns both off. |
+
+The optional `attach_token` secret lets the sticky comment upload its focus cards as GitHub attachments, which shows them inline in a private repository. The comment then comes from that token's owner. The [docs-drift README](../packages/docs-drift/README.md#what-the-pull-request-shows) explains what the token grants and how to delete old run refs on a schedule.
 
 Screenshot checks need fresh captures from stage 1. The [docs-drift README](../packages/docs-drift/README.md) explains how to upload them.
 
@@ -111,7 +117,7 @@ jobs:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 ```
 
-The workflow adds one `sec-triage:<lane>` label and writes a job summary. Triage fails closed. When the tool errors, times out, or has no key, the issue gets `sec-triage:escalate-deep-review` and the run fails, so a person looks at the report.
+The workflow adds one `sec-triage:<lane>` label and writes a maintainer summary to the job summary, with the lane, each cited code window and its scores, and next steps. That summary never goes to the issue. Triage fails closed. When the tool errors, times out, or has no key, the issue gets `sec-triage:escalate-deep-review` and the run fails, so a person looks at the report.
 
 | Input | Default | What it does |
 | --- | --- | --- |
@@ -141,13 +147,15 @@ jobs:
   gate:
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
     uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@<SHA>
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 ```
 
 The check is named `gate / Gate`. The check passes on `auto-merge-safe`, and on `human-review` once a maintainer approves the exact head commit. `block-and-escalate` always fails. Pull requests from other authors pass without running the gate. Keep both triggers, and never call this workflow from `pull_request_target`, which it refuses.
+
+The job summary shows the decision, the rules that fired with links to the lines at the head commit, the files that changed inside each package, and what to do next. The `gate` job keeps a read-only token. The `pull-requests: write` grant is for the opt-in `comment` job, which holds no key, and GitHub checks that grant before the run even when the comment is off.
 
 | Input | Default | What it does |
 | --- | --- | --- |
@@ -156,6 +164,7 @@ The check is named `gate / Gate`. The check passes on `auto-merge-safe`, and on 
 | `low`, `high` | tool defaults | The two routing thresholds, each from 0 to 1. |
 | `timeout_ms` | tool default | The Jev request timeout in milliseconds. |
 | `environment` | empty | An environment that holds the key. Empty uses the secret you pass. When set, an environment secret of the same name overrides the secret you pass. |
+| `sticky_comment` | `false` | Keeps one comment on the pull request with the gate's summary, edited in place on every run. |
 
 GitHub reads the caller file from the pull request's merge commit, so a pull request that edits it can change the check. Give `.github/workflows/supply-chain.yml` a code owner and require code owner review. The [supply-chain guide](../packages/supply-chain/docs/how-it-works.md) covers the approval rules.
 

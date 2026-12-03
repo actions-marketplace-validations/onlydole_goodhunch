@@ -179,7 +179,15 @@ An integrity failure, a missing integrity, a download failure, or more than 25 c
 5. Optionally list extra maintainers in the `SUPPLY_CHAIN_MAINTAINERS` repository variable, comma separated.
 6. Optionally set the `SUPPLY_CHAIN_AUTOMERGE` repository variable to `true` and turn on "Allow auto-merge". The `automerge` job then runs on `pull_request` events for same-repository heads that the gate marks `auto-merge-safe`, and enables GitHub auto-merge for that exact head commit. Only do this once the check is required. Auto-merge stays on after a later push, and only the required check stops the new head from merging.
 
+7. Optionally set the `SUPPLY_CHAIN_STICKY_COMMENT` repository variable to `true`. The `comment` job then keeps one comment on the pull request with the gate's summary. It runs after the gate whatever the gate decided, as long as the gate produced a decision, and it holds no key. Its token can read contents and write pull request comments. The reusable workflow takes the same setting as the `sticky_comment` input, and its caller grants `pull-requests: write` because GitHub checks the comment job's permissions before the run even when the input is off.
+
 Start in shadow mode, with the check visible but not required, until a live replay on your own dependency history looks right.
+
+### Job summary, annotations, and comment
+
+`src/summary.ts` renders the job summary and the comment from the JSON report alone. Every value from the pull request, such as a path, a package name, or an evidence line, goes through the escaping helpers in `@goodhunch/core`, so it can't add a link, a mention, an image, or a table column. The fix steps are fixed sentences chosen by the rules that fired. The ignore snippet lists only packages whose name and version match a plain pattern, so the snippet can't carry Markdown or YAML of its own. The summary stays under GitHub's 65,535-character limit by cutting at a line break, closing any open section, and linking the report artifact.
+
+`render --report <path>` rebuilds the same summary from a saved report, which is how the `comment` job works without the key or the pull request. The comment tool in `@goodhunch/core` finds the comment by marker and author, skips the edit when nothing changed, and never touches another author's comment.
 
 ## Limits
 

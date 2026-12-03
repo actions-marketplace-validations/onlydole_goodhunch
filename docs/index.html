@@ -781,7 +781,7 @@ jobs:
   gate:
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
     uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@&lt;SHA&gt;
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}</pre></div>
@@ -815,8 +815,8 @@ jobs:
     permissions:
       actions: read
       checks: write
-      contents: read
-      pull-requests: read
+      contents: write
+      pull-requests: write
     uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@&lt;SHA&gt;
     with:
       workflow_run_id: ${{ github.event.workflow_run.id }}
