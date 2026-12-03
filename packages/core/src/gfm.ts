@@ -268,15 +268,23 @@ export function markerPrefix(tool: MarkerTool, repo: string, number: number): st
 export function fitMarkdown(markdown: string, limit: number, note: string): string {
   if (markdown.length <= limit) return markdown;
   const tail = `\n\n${note}\n`;
-  // Room for the closing tags this function may add.
-  const budget = Math.max(0, limit - tail.length - 400);
-  let cut = markdown.slice(0, budget);
-  const lastBreak = cut.lastIndexOf("\n");
-  if (lastBreak > 0) cut = cut.slice(0, lastBreak);
-  const closers: string[] = [];
+  let budget = Math.max(0, limit - tail.length);
+  for (;;) {
+    let cut = markdown.slice(0, budget);
+    const lastBreak = cut.lastIndexOf("\n");
+    if (lastBreak > 0) cut = cut.slice(0, lastBreak);
+    const closers = closersFor(cut);
+    const out = `${cut}${closers.length > 0 ? `\n${closers.join("\n")}` : ""}${tail}`;
+    if (out.length <= limit || budget === 0) return out.length <= limit ? out : tail.trimStart().slice(0, limit);
+    budget = Math.max(0, budget - (out.length - limit) - 64);
+  }
+}
+
+/** The lines that close a code fence and every `<details>` left open in `markdown`. */
+function closersFor(markdown: string): string[] {
   let fence: string | null = null;
   let open = 0;
-  for (const line of cut.split("\n")) {
+  for (const line of markdown.split("\n")) {
     const f = /^\s*(`{3,}|~{3,})/.exec(line);
     if (f !== null) {
       if (fence === null) fence = f[1]!;
@@ -287,10 +295,9 @@ export function fitMarkdown(markdown: string, limit: number, note: string): stri
     open += (line.match(/<details[\s>]/g) ?? []).length;
     open -= (line.match(/<\/details>/g) ?? []).length;
   }
-  if (fence !== null) closers.push(fence);
+  const closers: string[] = fence !== null ? [fence] : [];
   for (let i = 0; i < Math.max(0, open); i++) closers.push("", "</details>");
-  const out = `${cut}${closers.length > 0 ? `\n${closers.join("\n")}` : ""}${tail}`;
-  return out.length <= limit ? out : out.slice(0, limit);
+  return closers;
 }
 
 /** Two decimals, or `n/a`. */

@@ -147,3 +147,13 @@ describe("gfm blocks", () => {
     expect(series(["a", "b", "c"])).toBe("a, b, and c");
   });
 });
+
+describe("fitMarkdown with many open blocks", () => {
+  test("keeps the note when closing thousands of open details", () => {
+    const body = "<details>\n\n```\nx\n".repeat(20_000);
+    const out = fitMarkdown(body, 65_535, "Summary truncated. See the [JSON report](https://github.com/o/r/actions/runs/1#artifacts).");
+    expect(out.length).toBeLessThanOrEqual(65_535);
+    expect(out.trimEnd()).toEndWith("#artifacts).");
+    expect((out.match(/<details>/g) ?? []).length).toBe((out.match(/<\/details>/g) ?? []).length);
+  });
+});
