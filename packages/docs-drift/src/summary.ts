@@ -64,6 +64,11 @@ const BAND_RANK = { flag: 0, uncertain: 1, clear: 2 } as const;
 const MAX_DETAILED_SCREENSHOTS = 10;
 const ATTACH_NAME = /^[A-Za-z0-9._-]{1,120}\.png$/;
 
+/** Alt text for `![alt](file)`, kept to a plain alphabet so a repo path can't add Markdown, HTML, or a line break. */
+export function attachAlt(alt: string): string {
+  return alt.replace(/[^A-Za-z0-9 ._\/-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "screenshot";
+}
+
 function bandCell(band: keyof typeof BAND): string {
   return band === "clear" ? BAND[band] : `**${BAND[band]}**`;
 }
@@ -110,7 +115,7 @@ function textInOrder(report: DocsDriftReport): TextDriftResult[] {
 
 function imageTag(ctx: SummaryContext, src: string | undefined, alt: string, width: number): string | null {
   if (src === undefined) return null;
-  if (ctx.imageRefs === "attach") return ATTACH_NAME.test(src) ? `![${alt.replace(/[[\]\\]/g, "")}](${src})` : null;
+  if (ctx.imageRefs === "attach") return ATTACH_NAME.test(src) ? `![${attachAlt(alt)}](${src})` : null;
   return img(src, alt, width);
 }
 

@@ -24,7 +24,7 @@ describe("docs-drift stage 2 permissions", () => {
       expect(j.prepare!.permissions).toEqual({ contents: "read", "pull-requests": "read", actions: "read" });
       expect(j.jev!.permissions).toEqual({ contents: "read" });
       expect(j.publish!.permissions).toEqual({ contents: "write", "pull-requests": "read", checks: "write" });
-      expect(j.comment!.permissions).toEqual({ "pull-requests": "write" });
+      expect(j.comment!.permissions).toEqual({ contents: "read", "pull-requests": "write" });
       // The comment job is opt-in and never sees the API key.
       expect(j.comment!.if).toContain(file === "docs-drift-jev.yml" ? "vars.DOCS_DRIFT_STICKY_COMMENT == 'true'" : "inputs.sticky_comment");
       expect(JSON.stringify(j.comment)).not.toContain("TYPESAFE_API_KEY");

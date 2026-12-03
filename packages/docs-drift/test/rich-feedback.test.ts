@@ -11,7 +11,7 @@ import { Canvas, decodePng, isPng } from "../src/png.ts";
 import { loadFixtureCase } from "../src/replay.ts";
 import { renderCheckRun } from "../src/report.ts";
 import { createDocsDriftStubRunner } from "../src/stub.ts";
-import { renderRichSummary } from "../src/summary.ts";
+import { attachAlt, renderRichSummary } from "../src/summary.ts";
 import { CASES } from "./helpers.ts";
 
 const SHA = "fcf34a342a3918c0f425df6875466f3b6b345e15";
@@ -149,6 +149,8 @@ describe("rich summary", () => {
     expect(attach).toContain("![Zoom on the changed regions of docs/img/settings.png](x.focus.png)");
     const attachBad = renderRichSummary(report, { ...CTX, imageRefs: "attach", images: { "docs/img/settings.png": { focus: "../etc/passwd" } } });
     expect(attachBad).not.toContain("../etc/passwd");
+    expect(attachAlt("docs/a](https://evil)\n@octocat <img>.png")).toBe("docs/a https //evil octocat img .png");
+    expect(attachAlt("[]()")).toBe("screenshot");
   });
 
   test("escapes repo-controlled paths and fact subjects", async () => {

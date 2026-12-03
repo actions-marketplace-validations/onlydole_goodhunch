@@ -537,6 +537,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read # check out the tool in a private repository
       pull-requests: write # create or edit this tool's one comment on the PR
     steps:
       - name: Check out trusted tooling
