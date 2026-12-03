@@ -1,0 +1,214 @@
+# Checks a GoodHunch release and moves its major tag.
+#
+# A maintainer publishes the release by hand, with release immutability turned on, so the
+# version tag (v1.2.3) and the release are locked. This workflow then runs on that release, or
+# on workflow_dispatch with the same version.
+#
+# 1. plan reads the release and tags from the API and decides whether the major tag (v1) moves.
+# 2. ci runs the full CI on the release commit. That covers the typecheck, the tests, the Pages
+#    data check, the three stub replays, actionlint, zizmor, and a check that no action needs a
+#    build. Every action is composite, so there is no dist to build.
+# 3. tag creates or moves the major tag to the release commit. It runs only on workflow_dispatch
+#    with dry_run cleared. Release events always dry run, so publishing a release never moves a
+#    tag on its own.
+#
+# The major tag stays a bare tag with no release, which keeps it movable under immutable
+# releases. Only the tag job holds contents write. GitHub may refuse a GITHUB_TOKEN ref update
+# that points at commits with workflow files, so on refusal the job prints the git commands to
+# move the tag by hand. See RELEASING.md.
+
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The published release tag to finish, such as v1.2.3.
+        required: true
+        type: string
+      dry_run:
+        description: Plan and check only. Clear it to create or move the major tag.
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+      major: ${{ steps.plan.outputs.major }}
+      major_from: ${{ steps.plan.outputs.major_from }}
+      action: ${{ steps.plan.outputs.action }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: bun .github/scripts/release-plan.ts plan
+
+  ci:
+    name: Full CI on the release commit
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+
+      - name: Install
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test
+        run: bun test
+
+      - name: Check the Pages demo data is current
+        run: bun demo/site-data.ts --check
+
+      - name: Replay the docs-drift fixtures
+        run: bun packages/docs-drift/src/cli.ts replay --stub
+
+      - name: Replay the sec-triage fixtures
+        run: bun packages/sec-triage/src/cli.ts replay --stub --format summary
+
+      - name: Replay the supply-chain fixtures
+        run: bun packages/supply-chain/src/cli.ts replay --stub --markdown
+
+      - name: Check that no action needs a build
+        run: bun .github/scripts/release-plan.ts actions
+
+      # Both linters install from pinned versions with checked hashes.
+      - name: Install actionlint and zizmor
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          ZIZMOR_WHEEL: zizmor==1.31.1 --hash=sha256:58e878eb2dbd2c6183c105e1ac28c14f7dd1eca44a783f1fe2a69647d012c410
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/lint-tools"
+          mkdir -p "$tools/bin"
+          tarball="$tools/actionlint.tar.gz"
+          curl -fsSL -o "$tarball" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$tools/bin" actionlint
+          python3 -m venv "$tools/venv"
+          echo "$ZIZMOR_WHEEL" > "$tools/requirements.txt"
+          "$tools/venv/bin/pip" install --quiet --no-deps --only-binary :all: --require-hashes -r "$tools/requirements.txt"
+          ln -s "$tools/venv/bin/zizmor" "$tools/bin/zizmor"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+
+      # The reusable workflows read job.workflow_repository and job.workflow_sha, which actionlint
+      # 1.7.12 doesn't know yet. Every other finding fails the release.
+      - name: actionlint
+        run: actionlint -ignore 'property "workflow_(repository|sha)" is not defined in object type'
+
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor action.yml actions .github/workflows
+
+  tag:
+    name: Move the major tag
+    needs: [plan, ci]
+    if: needs.plan.outputs.dry_run == 'false' && needs.plan.outputs.action != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # Creates or updates refs/tags/<major>. Nothing else in this job writes.
+    steps:
+      - name: Create or move the major tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          MAJOR: ${{ needs.plan.outputs.major }}
+          MAJOR_FROM: ${{ needs.plan.outputs.major_from }}
+          ACTION: ${{ needs.plan.outputs.action }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error title=release::Bad version."; exit 1; }
+          [[ "$MAJOR" =~ ^v[0-9]+$ ]] || { echo "::error title=release::Bad major tag."; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error title=release::Bad commit."; exit 1; }
+          # Resolves a tag to its commit, peeling annotated tags, or prints nothing.
+          tag_commit() {
+            local out type sha
+            out="$(gh api "repos/$REPO/git/ref/tags/$1" --jq '.object.type + " " + .object.sha' 2> /dev/null)" || return 0
+            read -r type sha <<< "$out"
+            while [ "$type" = "tag" ]; do
+              read -r type sha <<< "$(gh api "repos/$REPO/git/tags/$sha" --jq '.object.type + " " + .object.sha')"
+            done
+            if [ "$type" = "commit" ]; then echo "$sha"; fi
+          }
+          # The version tag and the major tag must still be where the plan saw them.
+          if [ "$(tag_commit "$VERSION")" != "$SHA" ]; then
+            echo "::error title=release::$VERSION no longer points at $SHA. Run the workflow again."
+            exit 1
+          fi
+          if [ "$(tag_commit "$MAJOR")" != "$MAJOR_FROM" ]; then
+            echo "::error title=release::$MAJOR moved since the plan ran. Run the workflow again."
+            exit 1
+          fi
+          case "$ACTION" in
+            create) args=(--method POST "repos/$REPO/git/refs" -f "ref=refs/tags/$MAJOR" -f "sha=$SHA") ;;
+            update) args=(--method PATCH "repos/$REPO/git/refs/tags/$MAJOR" -f "sha=$SHA" -F force=true) ;;
+            *)
+              echo "::error title=release::Unknown action $ACTION."
+              exit 1
+              ;;
+          esac
+          if ! gh api "${args[@]}" > /dev/null; then
+            {
+              echo "## $MAJOR wasn't moved"
+              echo
+              echo "GitHub refused the update. A GITHUB_TOKEN can't create a ref that points at commits with workflow files. Move the tag by hand from a clone with push access."
+              echo
+              echo '```sh'
+              echo "git fetch origin tag $VERSION"
+              echo "git tag -f $MAJOR $SHA"
+              echo "git push -f https://github.com/$REPO.git refs/tags/$MAJOR"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=release::GitHub refused to move $MAJOR. The job summary has the commands to move it by hand."
+            exit 1
+          fi
+          echo "$MAJOR now points at $SHA ($VERSION)." | tee -a "$GITHUB_STEP_SUMMARY"
