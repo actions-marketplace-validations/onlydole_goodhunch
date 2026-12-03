@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Lantern Pages Showcase</title>
+  <style>
+    :root { --flag: #b91c1c; --out-dir: #ffffff; }
+    .hero { background-image: url("assets/hero-bg.png"); }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="drift">
+      <h1>Visual drift showcase</h1>
+      <picture>
+        <source srcset="assets/status-2x.png 2x, assets/status.png 1x" type="image/png" />
+        <img id="w-before" src="assets/settings-before.png" alt="Stored screenshot" />
+      </picture>
+      <img id="w-after" src="assets/settings-after.png" alt="Updated screenshot" />
+    </section>
+  </main>
+  <script>
+    const VIS = [
+      {
+        title: "Cluster Settings",
+        before: "assets/settings-before.png",
+        after: "assets/settings-after.png",
+      },
+      {
+        title: "Deploy Service",
+        before: "assets/deploy-before.png",
+        after: "assets/deploy-after.png",
+      },
+    ];
+    // commented out: "assets/commented-out.png"
+    document.getElementById("w-after").src = VIS[0].after;
+  </script>
+</body>
+</html>

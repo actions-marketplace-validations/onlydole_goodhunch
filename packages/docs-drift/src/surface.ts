@@ -22,6 +22,7 @@ import {
   type ValueChange,
   type VersionChange,
 } from "./diff.ts";
+import { extractHtmlText, isHtmlDocPath } from "./html.ts";
 import {
   fencedLineMask,
   findMentions,
@@ -4185,7 +4186,8 @@ export function matchFactsToDoc(
   maxChecksPerDoc = 8,
   options: MatchFactsOptions = {},
 ): MatchedFactCheck[] {
-  const docLines = docContent.split("\n");
+  const content = isHtmlDocPath(docPath) ? extractHtmlText(docContent) : docContent;
+  const docLines = content.split("\n");
   const sections = parseDocSections(docPath, docContent);
   const sectionLeadingIgnored = sections.map(
     (s) => s.startLine >= 2 && (docLines[s.startLine - 2]?.includes(IGNORE_MARKER) ?? false),
@@ -4342,14 +4344,14 @@ export function matchFactsToDoc(
           }
         } else {
           const ownBins = bin !== null ? new Set([bin.toLowerCase()]) : undefined;
-          if (docHasActiveFlagToken(docContent, fact.new_flag, fact.file, fact.spellings, ownBins)) break;
+          if (docHasActiveFlagToken(content, fact.new_flag, fact.file, fact.spellings, ownBins)) break;
         }
 
         const ownBins = bin !== null ? new Set([bin.toLowerCase()]) : undefined;
         const docMentionsCommand =
           fact.command !== null &&
           (commandSectionIndices.size > 0 ||
-            containsToken(docContent, fact.command, true) ||
+            containsToken(content, fact.command, true) ||
             sectionLogicalLines.some((ls) => ls.some((e) => !e.ignored && containsToken(e.text, fact.command!, true))));
         const distinctiveSiblings = fact.siblings.filter((s) => !GENERIC_FLAGS.has(s));
         const anyFlagRe = /\.go$/i.test(fact.file)
@@ -4443,7 +4445,7 @@ export function matchFactsToDoc(
         break;
       }
       case "env_added": {
-        if (docHasActiveToken(docContent, fact.new_env)) break;
+        if (docHasActiveToken(content, fact.new_env)) break;
         let matchedBySameFileSiblings = false;
         for (let secIdx = 0; secIdx < sections.length; secIdx++) {
           const section = sections[secIdx]!;
@@ -4590,7 +4592,7 @@ export function matchFactsToDoc(
           }
         } else if (fact.change_type === "added" && fact.new_name !== null) {
           if (GENERIC_ADDED_SCRIPTS.has(fact.new_name)) break;
-          if (docHasActiveToken(docContent, fact.new_name)) break;
+          if (docHasActiveToken(content, fact.new_name)) break;
           const colonIdx = fact.new_name.indexOf(":");
           const scriptNamespace = colonIdx > 0 ? fact.new_name.slice(0, colonIdx + 1) : null;
           for (let secIdx = 0; secIdx < sections.length; secIdx++) {
@@ -4645,7 +4647,7 @@ export function matchFactsToDoc(
           if (/\.go$/i.test(fact.file) && !fact.new_key.includes(".")) {
             searchTokens.push(`--${fact.new_key}`, `-${fact.new_key}`);
           }
-          const alreadyDoc = searchTokens.some((tok) => docHasActiveToken(docContent, tok));
+          const alreadyDoc = searchTokens.some((tok) => docHasActiveToken(content, tok));
           if (alreadyDoc) break;
           const distinctiveSiblings = fact.siblings.filter(
             (s) => s.includes(".") || !GENERIC_CONFIG_LEAVES.has(s.toLowerCase()),
@@ -4688,7 +4690,7 @@ export function matchFactsToDoc(
             if (lines.length > 0) push(fact, section, "direct", lines, sigPriority);
           }
         } else if (fact.change_type === "added" && fact.new_name !== null) {
-          if (docHasActiveToken(docContent, fact.new_name)) break;
+          if (docHasActiveToken(content, fact.new_name)) break;
           for (let secIdx = 0; secIdx < sections.length; secIdx++) {
             const section = sections[secIdx]!;
             const leadIgnored = sectionLeadingIgnored[secIdx]!;
@@ -4720,7 +4722,7 @@ export function matchFactsToDoc(
         if (flagMatch) {
           const cmd = flagMatch[1] ?? null;
           const flag = flagMatch[2]!;
-          const docMentionsCmd = cmd === null || containsToken(docContent, cmd, true);
+          const docMentionsCmd = cmd === null || containsToken(content, cmd, true);
           const factPkgDir = nearestPackageDir(fact.file, options.packageDirs);
           const samePkg = factPkgDir !== "" && docPath.startsWith(`${factPkgDir}/`);
           if (docMentionsCmd || samePkg) {

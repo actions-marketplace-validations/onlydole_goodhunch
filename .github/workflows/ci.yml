@@ -41,6 +41,10 @@ jobs:
       - name: Test
         run: bun test
 
+      # docs/index.html reads every demo number from this file, so a stale copy is a wrong site.
+      - name: Check the Pages demo data is current
+        run: bun demo/site-data.ts --check
+
       # The READMEs show these three commands, so a broken replay is a broken quick start.
       - name: Replay the docs-drift fixtures
         run: bun packages/docs-drift/src/cli.ts replay --stub

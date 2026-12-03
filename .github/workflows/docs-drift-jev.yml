@@ -65,6 +65,7 @@ jobs:
       number: ${{ steps.pr.outputs.number }}
       base_ref: ${{ steps.pr.outputs.base_ref }}
       diff_sha256: ${{ steps.bundle.outputs.diff_sha256 }}
+      parity_sha256: ${{ steps.bundle.outputs.parity_sha256 }}
     steps:
       - name: Find the open PR for this head
         id: pr
@@ -158,9 +159,24 @@ jobs:
           fi
           tool/.github/scripts/docs-drift-diff.sh pr "$base_tip" "$HEAD_SHA" "$DOCS_DRIFT_EXCLUDE" "$bundle/pr.diff"
           echo "diff_sha256=$(sha256sum "$bundle/pr.diff" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # Parity rules come from the base branch tip, the commit the diff is built against, and
+          # never from the PR. The copies themselves are still read from the PR head in tree.tar.
+          parity=.github/docs-drift-asset-parity.json
+          parity_sha=none
+          if [ "$(git -C pr cat-file -t "${base_tip}:${parity}" 2>/dev/null)" = "blob" ]; then
+            git -C pr cat-file blob "${base_tip}:${parity}" > "$bundle/asset-parity.json"
+            parity_sha=$(sha256sum "$bundle/asset-parity.json" | cut -d' ' -f1)
+          fi
+          echo "parity_sha256=${parity_sha}" >> "$GITHUB_OUTPUT"
+          # Symbolic links stay out of tree.tar, so a link can't point the check at a file outside
+          # the PR. Their paths, never their targets, go to symlinks.list, so the check can report a
+          # symlinked doc as skipped instead of passing a scan that never read it.
           git -C pr ls-tree -r -z HEAD | while IFS= read -r -d '' entry; do
-            case "$entry" in 100644\ *|100755\ *) printf '%s\0' "${entry#*$'\t'}" ;; esac
-          done > "$RUNNER_TEMP/files.list"
+            case "$entry" in
+              100644\ *|100755\ *) printf '%s\0' "${entry#*$'\t'}" ;;
+              120000\ *) printf '%s\0' "${entry#*$'\t'}" >&3 ;;
+            esac
+          done > "$RUNNER_TEMP/files.list" 3> "$bundle/symlinks.list"
           # --verbatim-files-from keeps a file name that starts with a dash from being read as
           # a tar option. It has to come before -T.
           tar -C pr --null --verbatim-files-from -T "$RUNNER_TEMP/files.list" -cf "$bundle/tree.tar"
@@ -334,6 +350,15 @@ jobs:
           if [ -d "$bundle/captures" ]; then
             args+=(--fresh "$bundle/captures" --overlays "$out/overlays" --png)
           fi
+          # prepare wrote this file from the base branch tip, not from the PR.
+          if [ -f "$bundle/asset-parity.json" ]; then
+            args+=(--asset-parity "$bundle/asset-parity.json")
+          else
+            args+=(--asset-parity-skipped missing-from-base)
+          fi
+          if [ -s "$bundle/symlinks.list" ]; then
+            args+=(--symlinks "$bundle/symlinks.list")
+          fi
           stop="$(openssl rand -hex 16)"
           echo "::stop-commands::${stop}"
           bun packages/docs-drift/src/cli.ts "${args[@]}"
@@ -394,6 +419,7 @@ jobs:
           NUMBER: ${{ needs.prepare.outputs.number }}
           BASE_REF: ${{ needs.prepare.outputs.base_ref }}
           ANALYZED: ${{ needs.prepare.outputs.diff_sha256 }}
+          ANALYZED_PARITY: ${{ needs.prepare.outputs.parity_sha256 }}
         run: |
           base_path=$(jq -rn --arg r "$BASE_REF" '$r | split("/") | map(@uri) | join("/")')
           pr_state() { gh api "repos/${REPO}/pulls/${NUMBER}" --jq '"\(.state) \(.draft) \(.head.sha) \(.base.ref)"'; }
@@ -422,6 +448,16 @@ jobs:
           tool/.github/scripts/docs-drift-diff.sh pr "$tip" "$HEAD_SHA" "$DOCS_DRIFT_EXCLUDE" "$RUNNER_TEMP/now.diff"
           if [ "$(sha256sum "$RUNNER_TEMP/now.diff" | cut -d' ' -f1)" != "$ANALYZED" ]; then
             echo "::notice::The PR diff changed since prepare, so this result isn't published."
+            exit 0
+          fi
+          # The parity rules must also be the ones jev used, read again from the live base tip.
+          parity=.github/docs-drift-asset-parity.json
+          parity_now=none
+          if [ "$(git -C pr cat-file -t "${tip}:${parity}" 2>/dev/null)" = "blob" ]; then
+            parity_now=$(git -C pr cat-file blob "${tip}:${parity}" | sha256sum | cut -d' ' -f1)
+          fi
+          if [ "$parity_now" != "$ANALYZED_PARITY" ]; then
+            echo "::notice::The asset parity manifest on ${BASE_REF} changed since prepare, so this result isn't published."
             exit 0
           fi
           if [ "$(pr_state)" != "$want" ] || [ "$(base_tip)" != "$tip" ]; then

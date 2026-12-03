@@ -1,0 +1,55 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the forward scans keep the old results a windowed section keeps the same lines 1`] = `
+"# Heading
+...
+line 31 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 32 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 33 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 34 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 35 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 36 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 37 
+line 38 x
+line 39 xx
+line 40 xxx
+line 41 xxxx
+line 42 xxxxx
+line 43 xxxxxx
+line 44 xxxxxxx
+line 45 xxxxxxxx
+line 46 xxxxxxxxx
+...
+line 182 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 183 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 184 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 185 
+line 186 x
+line 187 xx
+line 188 xxx
+line 189 xxxx
+line 190 xxxxx
+line 191 xxxxxx
+line 192 xxxxxxx
+line 193 xxxxxxxx
+line 194 xxxxxxxxx
+line 195 xxxxxxxxxx
+line 196 xxxxxxxxxxx
+line 197 xxxxxxxxxxxx
+...
+line 362 xxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 363 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 364 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 365 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 366 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 367 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 368 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 369 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+line 370 
+line 371 x
+line 372 xx
+line 373 xxx
+line 374 xxxx
+line 375 xxxxx
+line 376 xxxxxx"
+`;

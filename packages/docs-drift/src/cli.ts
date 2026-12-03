@@ -1,19 +1,26 @@
 #!/usr/bin/env bun
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createLiveJevRunner, type JevRunner } from "@goodhunch/core";
 import { writeVisualArtifacts } from "./artifacts.ts";
-import { DEFAULT_THRESHOLDS, runDocsDrift, type DocsDriftReport, type RunMode } from "./pipeline.ts";
+import {
+  ASSET_PARITY_SKIP_REASONS,
+  DEFAULT_THRESHOLDS,
+  runDocsDrift,
+  type AssetParitySkipReason,
+  type DocsDriftReport,
+  type RunMode,
+} from "./pipeline.ts";
 import { parseUnifiedDiff, type FileDiff } from "./diff.ts";
-import { excludePaths, isExcluded, loadRepoSnapshot } from "./repo.ts";
+import { addSymlinks, excludePaths, isExcluded, loadRepoSnapshot } from "./repo.ts";
 import { DEFAULT_FIXTURES_DIR, formatReplay, loadFixtureCase, loadFixtureCases, runReplay } from "./replay.ts";
-import { renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
+import { escapeData, neutralizeWorkflowCommands, renderAnnotations, renderCheckRun, renderMarkdown } from "./report.ts";
 import { createDocsDriftStubRunner } from "./stub.ts";
 import { evaluateTextDrift, type Thresholds } from "./text-drift.ts";
 import { evaluateVisualDrift } from "./visual-drift.ts";
-import { analyzeDeterministic } from "./deterministic.ts";
+import { analyzeDeterministic, isInvalidSymlinkEntry, normalizeRepoRelPath, type AssetParityRule } from "./deterministic.ts";
 
 const USAGE = `docs-drift: PR docs, AGENTS.md, and screenshot drift detector on TypeSafe AI's Jev
 
@@ -44,6 +51,14 @@ Options
   --fail-on <level>      never (default), error, or flag
   --max-candidates <n>   cap docs sent to Jev (default 25)
   --exclude <path>       ignore files under a repo-relative path, repeatable
+  --doc-glob <glob>      extra repo-relative doc glob (e.g. site/**/*.html), repeatable
+  --asset-parity <file>  JSON manifest declaring copied doc assets to verify by SHA-256
+  --asset-parity-skipped <reason>
+                         parity was configured but has no trusted manifest, missing-from-base
+                         or unverified-base, so the report says it wasn't checked
+  --max-html-docs <n>    cap HTML docs scanned (default 50), generated and minified HTML is skipped
+  --symlinks <file>      NUL-separated repo paths of symbolic links left out of --repo, which
+                         are reported as skipped docs when they sit under doc paths
   --concurrency <n>      parallel Jev calls (default 8)
 `;
 
@@ -55,6 +70,12 @@ function num(value: string | undefined, name: string, fallback: number): number 
   if (value === undefined) return fallback;
   const n = Number(value);
   if (!Number.isFinite(n)) throw new UsageError(`--${name} must be a number, got ${value}`);
+  return n;
+}
+
+function wholeNumber(value: string, name: string): number {
+  const n = num(value, name, 0);
+  if (!Number.isInteger(n) || n < 0) throw new UsageError(`--${name} must be a whole number, got ${value}`);
   return n;
 }
 
@@ -74,7 +95,12 @@ function resolveMode(values: { stub?: boolean; "deterministic-only"?: boolean })
   return { mode: "live", runner: createLiveJevRunner() };
 }
 
-const log = (message: string) => process.stderr.write(`docs-drift: ${message}\n`);
+// Messages carry repo paths and arguments. Escaping line breaks keeps any of them from starting a new
+// log line, and breaking `##[` and `::` keeps the Actions runner from reading a command mid-line.
+export const formatLogLine = (message: string) => `docs-drift: ${neutralizeWorkflowCommands(escapeData(message))}\n`;
+const log = (message: string) => process.stderr.write(formatLogLine(message));
+/** Writes a report that carries repo text to stdout, with every workflow command marker broken. */
+const writeReport = (text: string) => process.stdout.write(neutralizeWorkflowCommands(text));
 
 function writeOut(path: string, content: string | Uint8Array) {
   mkdirSync(dirname(resolve(path)), { recursive: true });
@@ -107,6 +133,78 @@ function shouldFail(report: DocsDriftReport, level: string): boolean {
   throw new UsageError(`--fail-on must be never, error, or flag, got ${level}`);
 }
 
+/** Same limit the workflows and action apply before they copy a manifest out of git. */
+export const MAX_ASSET_PARITY_MANIFEST_BYTES = 1_048_576;
+
+function loadAssetParityManifest(filePath: string): AssetParityRule[] {
+  let size: number;
+  try {
+    size = statSync(filePath).size;
+  } catch (err) {
+    throw new UsageError(`--asset-parity file ${filePath} can't be read: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (size > MAX_ASSET_PARITY_MANIFEST_BYTES) {
+    throw new UsageError(`--asset-parity file ${filePath} is ${size} bytes, over the ${MAX_ASSET_PARITY_MANIFEST_BYTES}-byte limit`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+  } catch (err) {
+    throw new UsageError(`--asset-parity file ${filePath} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const entries = Array.isArray(raw)
+    ? raw
+    : typeof raw === "object" && raw !== null && Array.isArray((raw as { copies?: unknown }).copies)
+      ? (raw as { copies: unknown[] }).copies
+      : null;
+  if (entries === null) {
+    throw new UsageError(`--asset-parity file ${filePath} must be a JSON array or {"copies": [...]} of {source, target}`);
+  }
+  const rules: AssetParityRule[] = [];
+  for (const entry of entries) {
+    if (
+      typeof entry !== "object" ||
+      entry === null ||
+      typeof (entry as { source?: unknown }).source !== "string" ||
+      typeof (entry as { target?: unknown }).target !== "string"
+    ) {
+      throw new UsageError(`--asset-parity entry in ${filePath} must have string source and target fields`);
+    }
+    for (const path of [(entry as { source: string }).source, (entry as { target: string }).target]) {
+      // The analyzer runs the same check, so a path accepted here is a path it will read.
+      if (normalizeRepoRelPath(path) === null) {
+        throw new UsageError(
+          `--asset-parity path ${JSON.stringify(path)} in ${filePath} must be repo-relative, without .. segments or empty segments`,
+        );
+      }
+    }
+    rules.push({ source: (entry as { source: string }).source, target: (entry as { target: string }).target });
+  }
+  return rules;
+}
+
+/**
+ * Reads a NUL-separated list of repo-relative symlink paths, such as the stage 2 bundle writes. Every
+ * entry is a skipped doc, so any entry makes the run neutral. An absolute entry or one with a `..`
+ * segment is logged too, and counts as `invalid-symlink-entry`.
+ */
+function loadSymlinkList(filePath: string): string[] {
+  const paths = readFileSync(filePath, "utf8").split("\0").filter((p) => p !== "");
+  for (const path of paths) {
+    if (isInvalidSymlinkEntry(path)) log(`--symlinks entry ${JSON.stringify(path)} is absolute or has a .. segment`);
+  }
+  return paths;
+}
+
+function paritySkipReason(value: string | undefined, hasManifest: boolean): AssetParitySkipReason | undefined {
+  if (value === undefined) return undefined;
+  if (hasManifest) throw new UsageError("--asset-parity-skipped can't be combined with --asset-parity");
+  if (!(ASSET_PARITY_SKIP_REASONS as readonly string[]).includes(value)) {
+    throw new UsageError(`--asset-parity-skipped must be ${ASSET_PARITY_SKIP_REASONS.join(" or ")}, got ${value}`);
+  }
+  return value as AssetParitySkipReason;
+}
+
 async function commandCheck(argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
@@ -127,6 +225,11 @@ async function commandCheck(argv: string[]): Promise<number> {
       annotations: { type: "boolean" },
       "check-run": { type: "string" },
       exclude: { type: "string", multiple: true },
+      "doc-glob": { type: "string", multiple: true },
+      "asset-parity": { type: "string" },
+      "asset-parity-skipped": { type: "string" },
+      "max-html-docs": { type: "string" },
+      symlinks: { type: "string" },
       "fail-on": { type: "string", default: "never" },
       "max-candidates": { type: "string" },
       concurrency: { type: "string" },
@@ -153,12 +256,19 @@ async function commandCheck(argv: string[]): Promise<number> {
   const freshCaptures = freshRepo ? (p: string) => freshRepo.readBytes(p) : undefined;
 
   const exclude = values.exclude ?? [];
+  const docGlobs = values["doc-glob"];
+  const assetParity = values["asset-parity"] !== undefined ? loadAssetParityManifest(resolve(values["asset-parity"])) : undefined;
+  const assetParitySkipped = paritySkipReason(values["asset-parity-skipped"], assetParity !== undefined);
   const report = await runDocsDrift({
     diff: exclude.length === 0 ? diff : excludeFromDiff(parseUnifiedDiff(diff), exclude),
-    repo: excludePaths(loadRepoSnapshot(repoDir), exclude),
+    repo: excludePaths(addSymlinks(loadRepoSnapshot(repoDir), values.symlinks !== undefined ? loadSymlinkList(resolve(values.symlinks)) : []), exclude),
     mode,
     ...(runner !== undefined ? { runner } : {}),
     ...(freshCaptures !== undefined ? { freshCaptures } : {}),
+    ...(docGlobs !== undefined && docGlobs.length > 0 ? { docGlobs } : {}),
+    ...(assetParity !== undefined ? { assetParity } : {}),
+    ...(assetParitySkipped !== undefined ? { assetParitySkipped } : {}),
+    ...(values["max-html-docs"] !== undefined ? { maxHtmlDocs: wholeNumber(values["max-html-docs"], "max-html-docs") } : {}),
     thresholds: thresholdsFrom(values),
     xray: values.xray === true,
     maxCandidates: num(values["max-candidates"], "max-candidates", 25),
@@ -178,7 +288,7 @@ async function commandCheck(argv: string[]): Promise<number> {
   if (values.markdown !== undefined) writeOut(values.markdown, markdown);
   if (values["check-run"] !== undefined) writeOut(values["check-run"], `${JSON.stringify(renderCheckRun(report), null, 2)}\n`);
   if (values.annotations === true) for (const line of renderAnnotations(report)) process.stdout.write(`${line}\n`);
-  if (values.json === undefined && values.markdown === undefined && values.annotations !== true && values["check-run"] === undefined) process.stdout.write(markdown);
+  if (values.json === undefined && values.markdown === undefined && values.annotations !== true && values["check-run"] === undefined) writeReport(markdown);
   return shouldFail(report, values["fail-on"]!) ? 1 : 0;
 }
 
@@ -208,7 +318,7 @@ async function commandReplay(argv: string[]): Promise<number> {
     xray: values.xray === true,
     log,
   });
-  process.stdout.write(formatReplay(result));
+  writeReport(formatReplay(result));
   if (values.json !== undefined) writeOut(values.json, `${JSON.stringify(result, null, 2)}\n`);
   if (values.overlays !== undefined) {
     for (const fixture of cases) {
@@ -272,7 +382,7 @@ async function commandSmoke(argv: string[]): Promise<number> {
       (c) => `  ${c.key.padEnd(20)} p ${c.probability.toFixed(3)}  ${c.decision.band}${c.box ? `  box ${JSON.stringify(c.box)} confidence ${c.boxConfidence ?? "null"}` : ""}`,
     ),
   ];
-  process.stdout.write(`${lines.join("\n")}\n`);
+  writeReport(`${lines.join("\n")}\n`);
   if (values.overlays !== undefined) {
     for (const w of writeVisualArtifacts([visual], (p) => fixture.fresh!.readBytes(p), values.overlays, { png: true, caption: "live smoke", log })) {
       log(`wrote ${w.svg} and ${w.png}`);
@@ -303,10 +413,14 @@ export async function main(argv: string[]): Promise<number> {
     }
   } catch (err) {
     if (err instanceof UsageError || (err instanceof Error && "code" in err && String(err.code).startsWith("ERR_PARSE_ARGS"))) {
-      process.stderr.write(`docs-drift: ${err.message}\n\n${USAGE}`);
+      process.stderr.write(`${formatLogLine(err.message)}\n${USAGE}`);
       return 2;
     }
-    throw err;
+    // Any other error can carry repo or fixture text, so its message and stack go through the log
+    // sanitizer line by line instead of the runtime's raw uncaught error print. Exit 1 as before.
+    const text = err instanceof Error ? (err.stack ?? `${err.name}: ${err.message}`) : String(err);
+    for (const line of text.split("\n")) process.stderr.write(formatLogLine(line));
+    return 1;
   }
 }
 

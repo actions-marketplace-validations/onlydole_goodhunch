@@ -1,5 +1,5 @@
 import { JEV_INPUT_USD_PER_MILLION, type JevCallMetadata, type JevRunner } from "@goodhunch/core";
-import { analyzeDeterministic, docsWithErrors, type DeterministicAnalysis } from "./deterministic.ts";
+import { analyzeDeterministic, docsWithErrors, type AssetParityRule, type DeterministicAnalysis } from "./deterministic.ts";
 import type { FileDiff } from "./diff.ts";
 import type { RepoSnapshot } from "./repo.ts";
 import { evaluateTextDriftBatch, type TextDriftInput, type TextDriftResult, type Thresholds } from "./text-drift.ts";
@@ -29,6 +29,14 @@ export interface DocsDriftOptions {
   readonly thresholds?: Thresholds;
   readonly xray?: boolean;
   readonly maxCandidates?: number;
+  readonly docGlobs?: readonly string[];
+  readonly assetParity?: readonly AssetParityRule[];
+  /**
+   * Set when parity checks were configured but no trusted manifest could be read, so the report
+   * says so instead of reading like a clean parity run. Ignored when `assetParity` is set.
+   */
+  readonly assetParitySkipped?: AssetParitySkipReason;
+  readonly maxHtmlDocs?: number;
   /** The most screenshot pairs sent to Jev for one pull request. Defaults to `MAX_SCREENSHOTS`. */
   readonly maxScreenshots?: number;
   /** The most screenshot pixels decoded for the deterministic comparison. Defaults to `MAX_SCREENSHOT_PIXELS`. */
@@ -76,6 +84,14 @@ export interface CostSummary {
   readonly usdPerMillionInputTokens: number;
 }
 
+/** `missing-from-base` means the trusted base has no manifest, and `unverified-base` that no trusted base was found. */
+export const ASSET_PARITY_SKIP_REASONS = ["missing-from-base", "unverified-base"] as const;
+export type AssetParitySkipReason = (typeof ASSET_PARITY_SKIP_REASONS)[number];
+
+export type AssetParityStatus =
+  | { readonly status: "checked"; readonly rules: number }
+  | { readonly status: "skipped"; readonly reason: AssetParitySkipReason };
+
 export interface DocsDriftReport {
   readonly schemaVersion: typeof REPORT_SCHEMA_VERSION;
   readonly tool: "@goodhunch/docs-drift";
@@ -94,10 +110,14 @@ export interface DocsDriftReport {
     readonly clear: number;
     readonly failedOpen: number;
     readonly screenshotPairs: number;
+    /** Docs left out of the scan. See `deterministic.skippedDocs` for each one and why. */
+    readonly skippedDocs: number;
   };
+  /** Present when asset parity was configured, checked or not. */
+  readonly assetParity?: AssetParityStatus;
   readonly deterministic: Pick<
     DeterministicAnalysis,
-    "codeFiles" | "identifiers" | "removedStrings" | "valueChanges" | "versionChanges" | "surfaceChanges" | "candidates" | "droppedCandidates" | "findings"
+    "codeFiles" | "identifiers" | "removedStrings" | "valueChanges" | "versionChanges" | "surfaceChanges" | "candidates" | "droppedCandidates" | "findings" | "skippedDocs"
   >;
   readonly text: readonly TextDriftResult[];
   readonly textSkipped: readonly SkippedText[];
@@ -185,8 +205,20 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
   const thresholds = options.thresholds ?? DEFAULT_THRESHOLDS;
   const analysis = analyzeDeterministic(options.diff, options.repo, {
     ...(options.maxCandidates !== undefined ? { maxCandidates: options.maxCandidates } : {}),
+    ...(options.docGlobs !== undefined ? { docGlobs: options.docGlobs } : {}),
+    ...(options.assetParity !== undefined ? { assetParity: options.assetParity } : {}),
+    ...(options.maxHtmlDocs !== undefined ? { maxHtmlDocs: options.maxHtmlDocs } : {}),
   });
-  for (const doc of analysis.droppedCandidates) note(`candidate ${doc} dropped by maxCandidates`);
+  // Repo paths are quoted, so a file name can't add a line or pass for part of the message.
+  for (const doc of analysis.droppedCandidates) note(`candidate ${JSON.stringify(doc)} dropped by maxCandidates`);
+  for (const skip of analysis.skippedDocs) note(`doc ${JSON.stringify(skip.path)} skipped (${skip.reason})`);
+  const assetParity: AssetParityStatus | undefined =
+    options.assetParity !== undefined
+      ? { status: "checked", rules: options.assetParity.length }
+      : options.assetParitySkipped !== undefined
+        ? { status: "skipped", reason: options.assetParitySkipped }
+        : undefined;
+  if (assetParity?.status === "skipped") note(`asset parity configured but not checked (${assetParity.reason})`);
 
   const errorDocs = docsWithErrors(analysis);
   const textSkipped: SkippedText[] = [];
@@ -322,7 +354,9 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
       clear: bands.filter((b) => b === "clear").length,
       failedOpen: [...text, ...visual].filter((r) => r.status === "failed").length,
       screenshotPairs: visualInputs.length,
+      skippedDocs: analysis.skippedDocs.length,
     },
+    ...(assetParity !== undefined ? { assetParity } : {}),
     deterministic: {
       codeFiles: analysis.codeFiles,
       identifiers: analysis.identifiers,
@@ -333,6 +367,7 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
       candidates: analysis.candidates,
       droppedCandidates: analysis.droppedCandidates,
       findings: analysis.findings,
+      skippedDocs: analysis.skippedDocs,
     },
     text,
     textSkipped,

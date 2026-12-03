@@ -94,6 +94,18 @@ on:
         required: false
         type: string
         default: ""
+      doc_globs:
+        description: Extra repo-relative globs to treat as docs, one per line, such as site/**/*.html. Markdown and HTML under docs/ are always read.
+        required: false
+        type: string
+        default: ""
+      asset_parity:
+        description: >-
+          Repo-relative path of a JSON manifest of copied doc assets, as {"copies": [{"source", "target"}]}.
+          It's read from the tip of the PR's base branch, never from the PR. Empty skips parity checks.
+        required: false
+        type: string
+        default: ""
     secrets:
       TYPESAFE_API_KEY:
         description: TypeSafe API key. Pass it by name. The job reads the value from the environment input, which wins over a repository secret of the same name.
@@ -103,6 +115,8 @@ permissions: {}
 
 env:
   DOCS_DRIFT_EXCLUDE: ${{ inputs.exclude }}
+  DOCS_DRIFT_DOC_GLOBS: ${{ inputs.doc_globs }}
+  DOCS_DRIFT_ASSET_PARITY: ${{ inputs.asset_parity }}
 
 jobs:
   prepare:
@@ -121,6 +135,7 @@ jobs:
       base_ref: ${{ steps.pr.outputs.base_ref }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
       diff_sha256: ${{ steps.bundle.outputs.diff_sha256 }}
+      parity_sha256: ${{ steps.bundle.outputs.parity_sha256 }}
     steps:
       # With an empty job.workflow_sha or job.workflow_repository, checkout would fall back to
       # the calling repository at the triggering commit instead of the pinned tool.
@@ -174,6 +189,18 @@ jobs:
               fail "exclude must be one repo-relative path."
               ;;
           esac
+          case "$DOCS_DRIFT_ASSET_PARITY" in
+            *$'\n'* | *$'\r'* | /* | -* | :* | .. | ../* | */.. | */../*)
+              fail "asset_parity must be one repo-relative path."
+              ;;
+          esac
+          while IFS= read -r glob; do
+            glob="${glob%$'\r'}"
+            [ -n "$glob" ] || continue
+            case "$glob" in
+              /* | -* | *..*) fail "Each doc_globs line must be a repo-relative glob without .. segments." ;;
+            esac
+          done <<< "$DOCS_DRIFT_DOC_GLOBS"
           # The inputs must describe the run that triggered the caller, not some other run.
           [ "$RUN_ID" = "$EVENT_RUN_ID" ] || fail "workflow_run_id isn't the run that triggered this workflow. Pass github.event.workflow_run.id."
           [ "$HEAD_SHA" = "$EVENT_HEAD_SHA" ] || fail "head_sha isn't the head of the run that triggered this workflow. Pass github.event.workflow_run.head_sha."
@@ -291,9 +318,32 @@ jobs:
           fi
           tool/.github/scripts/docs-drift-diff.sh pr "$base_tip" "$HEAD_SHA" "$DOCS_DRIFT_EXCLUDE" "$bundle/pr.diff"
           echo "diff_sha256=$(sha256sum "$bundle/pr.diff" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # Parity rules come from the base branch tip, the same commit the diff is built against,
+          # and never from the PR head. A PR can't delete or loosen the rules that check its own
+          # copies. The copies themselves are still read from the PR head in tree.tar.
+          parity_sha=none
+          if [ -n "$DOCS_DRIFT_ASSET_PARITY" ]; then
+            if [ "$(git -C pr cat-file -t "${base_tip}:${DOCS_DRIFT_ASSET_PARITY}" 2>/dev/null)" = "blob" ]; then
+              if [ "$(git -C pr cat-file -s "${base_tip}:${DOCS_DRIFT_ASSET_PARITY}")" -gt 1048576 ]; then
+                echo "::error::The asset_parity manifest is over 1 MB."
+                exit 1
+              fi
+              git -C pr cat-file blob "${base_tip}:${DOCS_DRIFT_ASSET_PARITY}" > "$bundle/asset-parity.json"
+              parity_sha=$(sha256sum "$bundle/asset-parity.json" | cut -d' ' -f1)
+            else
+              echo "::notice title=docs-drift::The asset_parity manifest isn't on ${BASE_REF} yet, so parity checks are skipped."
+            fi
+          fi
+          echo "parity_sha256=${parity_sha}" >> "$GITHUB_OUTPUT"
+          # Symbolic links stay out of tree.tar, so a link can't point the check at a file outside
+          # the PR. Their paths, never their targets, go to symlinks.list, so the check can report a
+          # symlinked doc as skipped instead of passing a scan that never read it.
           git -C pr ls-tree -r -z HEAD | while IFS= read -r -d '' entry; do
-            case "$entry" in 100644\ *|100755\ *) printf '%s\0' "${entry#*$'\t'}" ;; esac
-          done > "$RUNNER_TEMP/files.list"
+            case "$entry" in
+              100644\ *|100755\ *) printf '%s\0' "${entry#*$'\t'}" ;;
+              120000\ *) printf '%s\0' "${entry#*$'\t'}" >&3 ;;
+            esac
+          done > "$RUNNER_TEMP/files.list" 3> "$bundle/symlinks.list"
           # --verbatim-files-from keeps a file name that starts with a dash from being read as
           # a tar option. It has to come before -T.
           tar -C pr --null --verbatim-files-from -T "$RUNNER_TEMP/files.list" -cf "$bundle/tree.tar"
@@ -485,6 +535,19 @@ jobs:
           args=(check --repo "$RUNNER_TEMP/pr" --diff "$bundle/pr.diff" "--max-candidates=$MAX_CANDIDATES" --fail-on never
             --json "$out/report.json" --markdown "$out/report.md" --check-run "$out/check-run.json")
           if [ -n "$DOCS_DRIFT_EXCLUDE" ]; then args+=("--exclude=$DOCS_DRIFT_EXCLUDE"); fi
+          while IFS= read -r glob; do
+            glob="${glob%$'\r'}"
+            if [ -n "$glob" ]; then args+=("--doc-glob=$glob"); fi
+          done <<< "$DOCS_DRIFT_DOC_GLOBS"
+          # prepare wrote this file from the base branch tip, not from the PR.
+          if [ -f "$bundle/asset-parity.json" ]; then
+            args+=(--asset-parity "$bundle/asset-parity.json")
+          elif [ -n "$DOCS_DRIFT_ASSET_PARITY" ]; then
+            args+=(--asset-parity-skipped missing-from-base)
+          fi
+          if [ -s "$bundle/symlinks.list" ]; then
+            args+=(--symlinks "$bundle/symlinks.list")
+          fi
           if [ -n "$LOW" ]; then args+=("--low=$LOW"); fi
           if [ -n "$HIGH" ]; then args+=("--high=$HIGH"); fi
           if [ -d "$bundle/captures" ]; then
@@ -569,6 +632,7 @@ jobs:
           NUMBER: ${{ needs.prepare.outputs.number }}
           BASE_REF: ${{ needs.prepare.outputs.base_ref }}
           ANALYZED: ${{ needs.prepare.outputs.diff_sha256 }}
+          ANALYZED_PARITY: ${{ needs.prepare.outputs.parity_sha256 }}
           FAIL_ON: ${{ inputs.fail_on }}
         run: |
           set -euo pipefail
@@ -601,6 +665,14 @@ jobs:
           tool/.github/scripts/docs-drift-diff.sh pr "$tip" "$HEAD_SHA" "$DOCS_DRIFT_EXCLUDE" "$RUNNER_TEMP/now.diff"
           if [ "$(sha256sum "$RUNNER_TEMP/now.diff" | cut -d' ' -f1)" != "$ANALYZED" ]; then
             skip "The PR diff changed since prepare, so this result isn't published."
+          fi
+          # The parity rules must also be the ones jev used, read again from the live base tip.
+          parity_now=none
+          if [ -n "$DOCS_DRIFT_ASSET_PARITY" ] && [ "$(git -C pr cat-file -t "${tip}:${DOCS_DRIFT_ASSET_PARITY}" 2>/dev/null)" = "blob" ]; then
+            parity_now=$(git -C pr cat-file blob "${tip}:${DOCS_DRIFT_ASSET_PARITY}" | sha256sum | cut -d' ' -f1)
+          fi
+          if [ "$parity_now" != "$ANALYZED_PARITY" ]; then
+            skip "The asset_parity manifest on ${BASE_REF} changed since prepare, so this result isn't published."
           fi
           if [ "$(pr_state)" != "$want" ] || [ "$(base_tip)" != "$tip" ]; then
             skip "PR #${NUMBER} or ${BASE_REF} changed while publishing, so this result isn't published."

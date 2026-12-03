@@ -1,0 +1,13 @@
+{
+  "id": "pages-stale-image",
+  "project": "goodhunch-pages",
+  "title": "GitHub Pages HTML still embeds outdated UI screenshots in img tags and inline JS",
+  "labels": {
+    "text": {},
+    "visual": {
+      "docs/assets/settings-before.png": false,
+      "docs/assets/settings-after.png": true,
+      "docs/assets/deploy-after.png": true
+    }
+  }
+}

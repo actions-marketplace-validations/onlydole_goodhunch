@@ -52,8 +52,20 @@ jobs:
           mkdir -p "$out"
           # The checkout is GitHub's merge commit, so HEAD^1 is the exact base it merged onto.
           # --base builds the diff with git and keeps --exclude out of rename detection.
+          # The parity manifest says which docs/assets images are copies of demo/ui-drift captures.
+          # It's read from HEAD^1, the base, so a PR can't delete or loosen the rules that check
+          # its own copies. The copies are still read from the PR. bun test enforces the same rules.
+          parity=()
+          manifest=.github/docs-drift-asset-parity.json
+          if [ "$(git cat-file -t "HEAD^1:$manifest" 2> /dev/null)" = "blob" ]; then
+            git cat-file blob "HEAD^1:$manifest" > "$out/asset-parity.json"
+            parity=(--asset-parity "$out/asset-parity.json")
+          else
+            parity=(--asset-parity-skipped missing-from-base)
+          fi
           bun packages/docs-drift/src/cli.ts check --deterministic-only --repo . --base "HEAD^1" \
-            --exclude packages/docs-drift/fixtures --json "$out/report.json" --markdown "$out/report.md" --annotations
+            --exclude packages/docs-drift/fixtures ${parity[@]+"${parity[@]}"} \
+            --json "$out/report.json" --markdown "$out/report.md" --annotations
           cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Jev input

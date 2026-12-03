@@ -1,0 +1,12 @@
+{
+  "copies": [
+    { "source": "demo/ui-drift/repo/docs/img/audit-log.png", "target": "docs/assets/audit-log-before.png" },
+    { "source": "demo/ui-drift/fresh/docs/img/audit-log.png", "target": "docs/assets/audit-log-after.png" },
+    { "source": "demo/ui-drift/repo/docs/img/cluster-settings.png", "target": "docs/assets/cluster-settings-before.png" },
+    { "source": "demo/ui-drift/fresh/docs/img/cluster-settings.png", "target": "docs/assets/cluster-settings-after.png" },
+    { "source": "demo/ui-drift/repo/docs/img/deploy-form.png", "target": "docs/assets/deploy-form-before.png" },
+    { "source": "demo/ui-drift/fresh/docs/img/deploy-form.png", "target": "docs/assets/deploy-form-after.png" },
+    { "source": "demo/ui-drift/repo/docs/img/overview.png", "target": "docs/assets/overview-before.png" },
+    { "source": "demo/ui-drift/fresh/docs/img/overview.png", "target": "docs/assets/overview-after.png" }
+  ]
+}

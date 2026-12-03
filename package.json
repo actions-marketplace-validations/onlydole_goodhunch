@@ -20,7 +20,8 @@
     "typecheck": "bunx tsc --noEmit",
     "test": "bun test",
     "demo": "bun demo/run-demo.ts",
-    "demo:live": "bun demo/run-demo.ts --live"
+    "demo:live": "bun demo/run-demo.ts --live",
+    "site-data": "bun demo/site-data.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

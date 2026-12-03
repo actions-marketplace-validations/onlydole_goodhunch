@@ -21,10 +21,12 @@ import {
   type ValueChange,
   type VersionChange,
 } from "./diff.ts";
+import { DEFAULT_MAX_HTML_DOCS, extractHtmlText, htmlFloodReason, isHtmlDocPath, type HtmlSkipReason } from "./html.ts";
+import { sha256Hex } from "./image-diff.ts";
 import {
   codeText,
   detectSiteRoots,
-  extractLinks,
+  extractDocLinks,
   findMentions,
   isDocPath,
   isExternalTarget,
@@ -67,7 +69,15 @@ export type FindingKind =
   | "removed-identifier-documented"
   | "missing-link-target"
   | "missing-image"
-  | "new-identifier-undocumented";
+  | "new-identifier-undocumented"
+  | "stale-copied-asset";
+
+export interface AssetParityRule {
+  /** Repo-relative path of the authoritative source asset. */
+  readonly source: string;
+  /** Repo-relative path of the copied doc asset that must match `source` byte-for-byte. */
+  readonly target: string;
+}
 
 export interface DeterministicFinding {
   readonly kind: FindingKind;
@@ -107,12 +117,60 @@ export interface DeterministicAnalysis {
   readonly droppedCandidates: readonly string[];
   readonly findings: readonly DeterministicFinding[];
   readonly screenshots: readonly ScreenshotRef[];
+  /**
+   * Docs left out of the scan, each with a reason. HTML is skipped as generated or minified
+   * output, as too large, or past `maxHtmlDocs`. Any doc is skipped when the snapshot can't read
+   * it as text, and a symlink that could be a doc or a directory of docs is never followed.
+   */
+  readonly skippedDocs: readonly SkippedDoc[];
+}
+
+/**
+ * Why a doc wasn't scanned. `unreadable` means over 2 MB or binary, `symlink` a symbolic link, and
+ * `invalid-symlink-entry` a `--symlinks` entry that is absolute or has a `..` segment.
+ */
+export type DocSkipReason = HtmlSkipReason | "unreadable" | "symlink" | "invalid-symlink-entry";
+
+/** Extensions a doc or a directory of docs never uses, so a symlink with one can't hide docs. */
+const NON_DOC_SYMLINK_EXT = new Set([
+  "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json", "jsonc", "yml", "yaml", "toml", "lock",
+  "sh", "bash", "zsh", "ps1", "py", "go", "rs", "rb", "java", "kt", "swift", "c", "h", "cc", "cpp", "hpp", "cs",
+  "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "ico", "css", "scss", "wasm", "so", "dylib", "dll", "exe",
+]);
+
+/**
+ * Whether a symlink could stand in for docs. docs-drift never follows a link, so it can't tell a
+ * file from a directory. Only a link whose extension is on a short list of code, config, and image
+ * types, such as `src/link.ts` or `img/logo.png`, is left out, unless a doc glob matches it. Any other
+ * link, including `docs`, `guide.md`, or `guides.v2`, is a skipped doc.
+ */
+export function symlinkMayHideDocs(path: string, docGlobs?: readonly string[]): boolean {
+  if (isDocPath(path, docGlobs)) return true;
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 || !NON_DOC_SYMLINK_EXT.has(base.slice(dot + 1).toLowerCase());
+}
+
+/** A symlink path from a `--symlinks` list that can't be a repo path, because it is absolute or has a `..` segment. */
+export function isInvalidSymlinkEntry(path: string): boolean {
+  return path.startsWith("/") || path.split("/").includes("..");
+}
+
+export interface SkippedDoc {
+  readonly path: string;
+  readonly reason: DocSkipReason;
 }
 
 export interface DeterministicOptions {
   readonly maxCandidates?: number;
   /** Report broken links in every doc, not only links added or targets moved by this PR. */
   readonly allLinks?: boolean;
+  /** Extra repo-relative globs treated as documentation files. */
+  readonly docGlobs?: readonly string[];
+  /** Declared source -> target asset copies checked for SHA-256 byte parity. */
+  readonly assetParity?: readonly AssetParityRule[];
+  /** Most HTML docs to scan, 50 by default. Docs the PR changed go first. */
+  readonly maxHtmlDocs?: number;
 }
 
 const MANIFESTS = new Set([
@@ -201,8 +259,8 @@ export function isTestPath(path: string): boolean {
   return /(?:\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.(?:go|py|rb|exs?)$|^test_.*\.py$|_spec\.rb$)/i.test(base);
 }
 
-function isCodeFile(path: string): boolean {
-  if (isDocPath(path)) return false;
+function isCodeFile(path: string, docGlobs?: readonly string[]): boolean {
+  if (isDocPath(path, docGlobs)) return false;
   const base = path.split("/").at(-1) ?? "";
   if (/^changelog/i.test(base) || /\.lock$|lock\.json$|lock\.yaml$/i.test(base)) return false;
   return CODE_EXT.test(base) || isManifest(path) || /^\.env/.test(base);
@@ -322,14 +380,16 @@ export function analyzeDeterministic(
 ): DeterministicAnalysis {
   const files = typeof diff === "string" ? parseUnifiedDiff(diff) : diff;
   const maxCandidates = options.maxCandidates ?? 25;
-  const codeDiffs = files.filter((f) => !f.binary && isCodeFile(f.path));
+  const docGlobs = options.docGlobs;
+  const isDoc = (path: string) => isDocPath(path, docGlobs);
+  const codeDiffs = files.filter((f) => !f.binary && isCodeFile(f.path, docGlobs));
   const shippedDiffs = codeDiffs.filter((f) => !isTestPath(f.path));
   const codeFiles = codeDiffs.map((f) => f.path);
-  const changedDocs = new Set(files.filter((f) => isDocPath(f.path)).map((f) => f.path));
+  const changedDocs = new Set(files.filter((f) => isDoc(f.path)).map((f) => f.path));
 
   const addedDocLines = new Map<string, Set<number>>();
   for (const f of files) {
-    if (!isDocPath(f.path)) continue;
+    if (!isDoc(f.path)) continue;
     const set = new Set<number>();
     for (const hunk of f.hunks) {
       for (const line of hunk.lines) {
@@ -345,7 +405,7 @@ export function analyzeDeterministic(
     if (f.status === "deleted") removedPaths.set(f.path, null);
     if (f.status === "renamed" && f.oldPath !== null) {
       removedPaths.set(f.oldPath, f.path);
-      if (isDocPath(f.path) && dirname(f.oldPath) !== dirname(f.path)) {
+      if (isDoc(f.path) && dirname(f.oldPath) !== dirname(f.path)) {
         renamedDocOldPath.set(f.path, f.oldPath);
       }
     }
@@ -491,7 +551,7 @@ export function analyzeDeterministic(
     }
   }
 
-  for (const path of allRepoFiles.filter(isCodeFile)) {
+  for (const path of allRepoFiles.filter((p) => isCodeFile(p, docGlobs))) {
     const text = repo.readText(path);
     if (text === undefined) continue;
     headCode.push(text);
@@ -548,16 +608,45 @@ export function analyzeDeterministic(
   );
 
   const siteRoots = detectSiteRoots(repo);
-  const docs = allRepoFiles.filter(isDocPath);
+  const docs = allRepoFiles.filter(isDoc);
+  const rawDocText = new Map<string, string>();
   const docText = new Map<string, string>();
-  for (const doc of docs) {
-    const text = repo.readText(doc);
-    if (text !== undefined) docText.set(doc, text);
+  // Generated or minified HTML, such as a checked-in API reference, can hold thousands of pages.
+  // Skip those files, cap the rest, and list every skipped file in the report.
+  const maxHtmlDocs = options.maxHtmlDocs ?? DEFAULT_MAX_HTML_DOCS;
+  const skippedDocs: SkippedDoc[] = [];
+  const htmlRaw = new Map<string, string>();
+  const htmlOrder = docs
+    .filter(isHtmlDocPath)
+    .sort((a, b) => Number(changedDocs.has(b)) - Number(changedDocs.has(a)) || (a < b ? -1 : a > b ? 1 : 0));
+  for (const doc of htmlOrder) {
+    const raw = repo.readText(doc);
+    if (raw === undefined) continue;
+    const reason = htmlFloodReason(raw);
+    if (reason !== null) skippedDocs.push({ path: doc, reason });
+    else if (htmlRaw.size >= maxHtmlDocs) skippedDocs.push({ path: doc, reason: "cap" });
+    else htmlRaw.set(doc, raw);
   }
+  for (const doc of docs) {
+    const raw = isHtmlDocPath(doc) ? htmlRaw.get(doc) : repo.readText(doc);
+    if (raw !== undefined) {
+      rawDocText.set(doc, raw);
+      docText.set(doc, isHtmlDocPath(doc) ? extractHtmlText(raw) : raw);
+    } else if (repo.readText(doc) === undefined) {
+      skippedDocs.push({ path: doc, reason: "unreadable" });
+    }
+  }
+  // A symlink is never followed, so one that could be a doc or a directory of docs is a skipped doc.
+  for (const link of repo.listSymlinks?.() ?? []) {
+    if (isInvalidSymlinkEntry(link)) skippedDocs.push({ path: link, reason: "invalid-symlink-entry" });
+    else if (symlinkMayHideDocs(link, docGlobs)) skippedDocs.push({ path: link, reason: "symlink" });
+  }
+  skippedDocs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
   const findings: DeterministicFinding[] = [];
   const candidates: DocCandidate[] = [];
   const screenshots: ScreenshotRef[] = [];
+  const firstImageRefByPath = new Map<string, { readonly doc: string; readonly line: number }>();
 
   const lineBelongsToOtherSurvivingBin = (
     lineText: string,
@@ -583,7 +672,8 @@ export function analyzeDeterministic(
         .filter((m) => !m.ignored)
         .map((m) => m.line);
 
-    const factChecks = matchFactsToDoc(doc, content, surfaceChanges, 8, { packageDirs, packageNameToDir });
+    const rawContent = rawDocText.get(doc) ?? content;
+    const factChecks = matchFactsToDoc(doc, rawContent, surfaceChanges, 8, { packageDirs, packageNameToDir });
 
     const scopesForSources = (sourceFiles: ReadonlySet<string> | undefined) => {
       const scopes = new Set<string>();
@@ -809,7 +899,7 @@ export function analyzeDeterministic(
 
     const docAddedLines = addedDocLines.get(doc);
     const oldDocPath = renamedDocOldPath.get(doc);
-    for (const link of extractLinks(content)) {
+    for (const link of extractDocLinks(doc, rawContent)) {
       if (isExternalTarget(link.target)) continue;
       const resolution = resolveRepoTarget(repo, doc, link.target, link.isImage, siteRoots);
       const oldResolution =
@@ -840,8 +930,13 @@ export function analyzeDeterministic(
         continue;
       }
       if (resolution.exists && resolution.matchedPath !== null) {
-        if (link.isImage && /\.(?:png|jpe?g)$/i.test(resolution.matchedPath)) {
-          screenshots.push({ doc, line: link.line, imagePath: resolution.matchedPath });
+        if (link.isImage) {
+          if (!firstImageRefByPath.has(resolution.matchedPath)) {
+            firstImageRefByPath.set(resolution.matchedPath, { doc, line: link.line });
+          }
+          if (/\.(?:png|jpe?g)$/i.test(resolution.matchedPath)) {
+            screenshots.push({ doc, line: link.line, imagePath: resolution.matchedPath });
+          }
         }
         continue;
       }
@@ -958,6 +1053,72 @@ export function analyzeDeterministic(
     }
   }
 
+  // Several rules can share a source, so each file is read and hashed once.
+  const shaByPath = new Map<string, string | null>();
+  const sha256Of = (path: string): string | null => {
+    let sha = shaByPath.get(path);
+    if (sha === undefined) {
+      const bytes = repo.readBytes(path);
+      sha = bytes === undefined ? null : sha256Hex(bytes);
+      shaByPath.set(path, sha);
+    }
+    return sha;
+  };
+  for (const rule of options.assetParity ?? []) {
+    const source = normalizeRepoRelPath(rule.source);
+    const target = normalizeRepoRelPath(rule.target);
+    if (source === null || target === null) {
+      // The CLI rejects these with the same check. A programmatic caller still gets a finding,
+      // so a bad rule never turns a parity check off without a trace.
+      findings.push({
+        kind: "stale-copied-asset",
+        severity: "error",
+        doc: null,
+        line: null,
+        subject: target ?? rule.target,
+        context: { source: rule.source, reason: "invalid-rule" },
+      });
+      continue;
+    }
+    const ref = firstImageRefByPath.get(target);
+    const doc = ref?.doc ?? target;
+    const line = ref?.line ?? null;
+    const sourceSha256 = sha256Of(source);
+    const targetSha256 = sha256Of(target);
+    if (sourceSha256 === null) {
+      findings.push({
+        kind: "stale-copied-asset",
+        severity: "error",
+        doc,
+        line,
+        subject: target,
+        context: { source, reason: "source-missing" },
+      });
+      continue;
+    }
+    if (targetSha256 === null) {
+      findings.push({
+        kind: "stale-copied-asset",
+        severity: "error",
+        doc,
+        line,
+        subject: target,
+        context: { source, reason: "target-missing" },
+      });
+      continue;
+    }
+    if (sourceSha256 !== targetSha256) {
+      findings.push({
+        kind: "stale-copied-asset",
+        severity: "error",
+        doc,
+        line,
+        subject: target,
+        context: { source, sourceSha256, targetSha256 },
+      });
+    }
+  }
+
   candidates.sort((a, b) => b.weight - a.weight || a.path.localeCompare(b.path));
   const kept = candidates.slice(0, maxCandidates);
   const droppedCandidates = candidates.slice(maxCandidates).map((c) => c.path);
@@ -982,6 +1143,7 @@ export function analyzeDeterministic(
     droppedCandidates,
     findings,
     screenshots,
+    skippedDocs,
   };
 }
 
@@ -1021,8 +1183,23 @@ function findRemovedMatch(
   return null;
 }
 
+/**
+ * The one check for asset parity paths, shared by the CLI and the analyzer. Returns the
+ * normalized repo-relative path, or null for an empty, absolute, drive-letter, or `..` path, or
+ * one with an empty or `.` segment such as `demo//capture.png`.
+ */
+export function normalizeRepoRelPath(path: string): string | null {
+  const clean = path.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+  if (clean === "" || clean.startsWith("/") || /^[a-z]:/i.test(clean)) return null;
+  const parts = clean.split("/");
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
+  return parts.join("/");
+}
+
 export function docsWithErrors(analysis: DeterministicAnalysis): Set<string> {
   return new Set(
-    analysis.findings.filter((f) => f.severity === "error" && f.doc !== null).map((f) => f.doc as string),
+    analysis.findings
+      .filter((f) => f.severity === "error" && f.doc !== null && f.kind !== "stale-copied-asset")
+      .map((f) => f.doc as string),
   );
 }

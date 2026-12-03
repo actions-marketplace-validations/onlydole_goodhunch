@@ -1,6 +1,7 @@
 export * from "./artifacts.ts";
 export * from "./deterministic.ts";
 export * from "./diff.ts";
+export * from "./html.ts";
 export * from "./image-diff.ts";
 export * from "./markdown.ts";
 export * from "./overlay.ts";
