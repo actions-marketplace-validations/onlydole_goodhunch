@@ -125,7 +125,7 @@ runs:
         fi
         out="$RUNNER_TEMP/docs-drift"
         mkdir -p "$out"
-        rm -f "$out/report.json" "$out/report.md" "$out/pr.diff" "$out/asset-parity.json"
+        rm -f "$out/report.json" "$out/report.md" "$out/summary.md" "$out/pr.diff" "$out/asset-parity.json"
         excludes=()
         while IFS= read -r path; do
           path="${path%$'\r'}"
@@ -139,7 +139,8 @@ runs:
           exit 1
         fi
         args=(check --deterministic-only --repo "$checkout" --diff "$out/pr.diff" "--fail-on=$FAIL_ON"
-          --json "$out/report.json" --markdown "$out/report.md" --annotations)
+          --json "$out/report.json" --markdown "$out/report.md" --annotations
+          --summary "$out/summary.md" "--repo-slug=${GITHUB_REPOSITORY:-}" "--head-sha=$head_sha" "--run-id=${GITHUB_RUN_ID:-}")
         for path in ${excludes[@]+"${excludes[@]}"}; do args+=("--exclude=$path"); done
         while IFS= read -r glob; do
           glob="${glob%$'\r'}"
@@ -206,7 +207,7 @@ runs:
             exit 1
             ;;
         esac
-        cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+        if [ -s "$out/summary.md" ]; then cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"; else cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
         {
           echo "has_errors=$has_errors"
           echo "report_path=$out/report.json"

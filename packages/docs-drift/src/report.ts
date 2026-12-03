@@ -1,4 +1,4 @@
-import { escapeLogData, neutralizeLog } from "@goodhunch/core";
+import { escapeLogData, fitMarkdown, neutralizeLog } from "@goodhunch/core";
 import type { DeterministicFinding } from "./deterministic.ts";
 import type { DocsDriftReport } from "./pipeline.ts";
 import { SURFACE_CHANGE_LABELS, type TextDriftResult } from "./text-drift.ts";
@@ -323,14 +323,14 @@ export interface CheckRunOutput {
  * the conclusion is `neutral` when anything needs a look or the scan was incomplete, and
  * `success` otherwise. It is never a failure.
  */
-export function renderCheckRun(report: DocsDriftReport, markdown = renderMarkdown(report)): CheckRunOutput {
+export function renderCheckRun(report: DocsDriftReport, markdown = renderMarkdown(report), reportUrl: string | null = null): CheckRunOutput {
   const s = report.summary;
   const all = collectAnnotations(report);
   const kept = all.slice(0, CHECK_RUN_MAX_ANNOTATIONS);
   const overflow = all.length - kept.length;
   const note = overflow > 0 ? `\n${overflow} more annotations are in the JSON report artifact.\n` : "";
-  const cut = `\n\nSummary truncated. See the JSON report.\n${note}`;
-  const summary = markdown.length + note.length > CHECK_RUN_MAX_SUMMARY ? `${markdown.slice(0, CHECK_RUN_MAX_SUMMARY - cut.length)}${cut}` : `${markdown}${note}`;
+  const report_ = reportUrl === null ? "the JSON report" : `the [JSON report](${reportUrl})`;
+  const summary = fitMarkdown(`${markdown}${note}`, CHECK_RUN_MAX_SUMMARY, `Summary truncated. See ${report_}.${note === "" ? "" : ` ${overflow} more annotations are there too.`}`);
   // A scan that left docs out, or skipped configured parity checks, is incomplete, so it never reads as a pass.
   const skippedDocs = s.skippedDocs ?? 0;
   const incomplete = skippedDocs > 0 || report.assetParity?.status === "skipped";

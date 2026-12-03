@@ -1,0 +1,20 @@
+# Deletes docs-drift's screenshot refs, refs/goodhunch/runs/<run_id>, once they are older than
+# the repository variable GOODHUNCH_RUN_REF_DAYS, 14 days by default. See
+# reusable-docs-drift-prune.yml for what it touches.
+
+name: docs-drift prune
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  prune:
+    permissions:
+      contents: write # delete refs/goodhunch/runs/* refs
+    uses: ./.github/workflows/reusable-docs-drift-prune.yml # zizmor: ignore[self-repository] actionlint reads only the ./ form
+    with:
+      days: ${{ vars.GOODHUNCH_RUN_REF_DAYS || '14' }}

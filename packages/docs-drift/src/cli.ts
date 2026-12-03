@@ -3,8 +3,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { createLiveJevRunner, type JevRunner } from "@goodhunch/core";
+import { createHash } from "node:crypto";
+import { createGhExec, createLiveJevRunner, runUrl, type GhExec, type JevRunner } from "@goodhunch/core";
 import { writeVisualArtifacts } from "./artifacts.ts";
+import { attachImages, hostedEntries, publishRunImages, readImageManifest, readImagesFile } from "./images.ts";
+import { renderRichSummary, type ScreenshotImages, type SummaryContext } from "./summary.ts";
 import {
   ASSET_PARITY_SKIP_REASONS,
   DEFAULT_THRESHOLDS,
@@ -29,6 +32,8 @@ Usage
   docs-drift check  --base <git-ref> [--repo <dir>] [options]
   docs-drift replay [--fixtures <dir>] [--stub] [options]
   docs-drift smoke  [--overlays <dir>]
+  docs-drift render --report <report.json> [--summary <file>] [--check-run <file>] [context]
+  docs-drift publish-images --overlays <dir> --repo-slug <owner/name> --run-id <id> --out <file>
 
 Modes
   --stub                 offline deterministic heuristics, labeled stub-heuristic
@@ -48,6 +53,7 @@ Options
   --png                  also write annotated PNGs next to the overlays
   --annotations          print GitHub workflow annotation commands
   --check-run <file>     write the conclusion and output of a GitHub Checks API check run
+  --summary <file>       write the rich Markdown summary for a job summary, check run, or comment
   --fail-on <level>      never (default), error, or flag
   --max-candidates <n>   cap docs sent to Jev (default 25)
   --exclude <path>       ignore files under a repo-relative path, repeatable
@@ -60,6 +66,29 @@ Options
   --symlinks <file>      NUL-separated repo paths of symbolic links left out of --repo, which
                          are reported as skipped docs when they sit under doc paths
   --concurrency <n>      parallel Jev calls (default 8)
+
+Summary context (check and render)
+  --repo-slug <o/n> --head-sha <sha> --run-id <id> --number <n> --stage1-run-id <id> --server <url>
+                         where the run lives, for deep links. A missing value drops its links.
+  --images-in-check-run  say the images are in the check run, for the analyzing job's summary
+  --summary-fail-on <level>
+                         the fail_on level the summary reports, when it differs from --fail-on
+
+Render
+  --report <file>        the JSON report a check run wrote
+  --overlays <dir>       the overlays directory with manifest.json, for attach mode
+  --images <file>        image URLs by screenshot path, as publish-images writes them
+  --image-refs <mode>    html (default) embeds https URLs, attach writes local focus card names
+                         for gh pr comment --attach
+  --image-fallback-url <url>
+                         link for the focus cards on a private repository, where images can't embed
+  --attachments-out <file>
+                         with attach, write one file#alt line per focus card to attach
+  --fail-on <level>      never, error, or flag, so the summary says when the check fails
+
+publish-images
+  Commits the flagged screenshots' PNGs under refs/goodhunch/runs/<run-id> with gh api and writes
+  their raw.githubusercontent.com URLs to --out. Needs GH_TOKEN with contents write.
 `;
 
 class UsageError extends Error {}
@@ -224,6 +253,9 @@ async function commandCheck(argv: string[]): Promise<number> {
       png: { type: "boolean" },
       annotations: { type: "boolean" },
       "check-run": { type: "string" },
+      summary: { type: "string" },
+      "summary-fail-on": { type: "string" },
+      ...CONTEXT_OPTIONS,
       exclude: { type: "string", multiple: true },
       "doc-glob": { type: "string", multiple: true },
       "asset-parity": { type: "string" },
@@ -259,9 +291,10 @@ async function commandCheck(argv: string[]): Promise<number> {
   const docGlobs = values["doc-glob"];
   const assetParity = values["asset-parity"] !== undefined ? loadAssetParityManifest(resolve(values["asset-parity"])) : undefined;
   const assetParitySkipped = paritySkipReason(values["asset-parity-skipped"], assetParity !== undefined);
+  const repo = excludePaths(addSymlinks(loadRepoSnapshot(repoDir), values.symlinks !== undefined ? loadSymlinkList(resolve(values.symlinks)) : []), exclude);
   const report = await runDocsDrift({
     diff: exclude.length === 0 ? diff : excludeFromDiff(parseUnifiedDiff(diff), exclude),
-    repo: excludePaths(addSymlinks(loadRepoSnapshot(repoDir), values.symlinks !== undefined ? loadSymlinkList(resolve(values.symlinks)) : []), exclude),
+    repo,
     mode,
     ...(runner !== undefined ? { runner } : {}),
     ...(freshCaptures !== undefined ? { freshCaptures } : {}),
@@ -278,7 +311,8 @@ async function commandCheck(argv: string[]): Promise<number> {
 
   const overlays: Record<string, string> = {};
   if (values.overlays !== undefined && freshCaptures !== undefined) {
-    for (const w of writeVisualArtifacts(report.visual, freshCaptures, values.overlays, { png: values.png === true, caption: `mode ${mode}`, log })) {
+    const stored = (p: string) => repo.readBytes(p);
+    for (const w of writeVisualArtifacts(report.visual, freshCaptures, values.overlays, { png: values.png === true, caption: `mode ${mode}`, log, stored })) {
       overlays[w.imagePath] = values.markdown !== undefined ? relative(dirname(resolve(values.markdown)), resolve(w.svg)) : w.svg;
       log(`wrote ${w.svg}${w.png !== null ? ` and ${w.png}` : ""}`);
     }
@@ -287,8 +321,11 @@ async function commandCheck(argv: string[]): Promise<number> {
   if (values.json !== undefined) writeOut(values.json, `${JSON.stringify(report, null, 2)}\n`);
   if (values.markdown !== undefined) writeOut(values.markdown, markdown);
   if (values["check-run"] !== undefined) writeOut(values["check-run"], `${JSON.stringify(renderCheckRun(report), null, 2)}\n`);
+  if (values.summary !== undefined) {
+    writeOut(values.summary, renderRichSummary(report, summaryContext(values, failOnLevel(values["summary-fail-on"] ?? values["fail-on"]!))));
+  }
   if (values.annotations === true) for (const line of renderAnnotations(report)) process.stdout.write(`${line}\n`);
-  if (values.json === undefined && values.markdown === undefined && values.annotations !== true && values["check-run"] === undefined) writeReport(markdown);
+  if (values.json === undefined && values.markdown === undefined && values.annotations !== true && values["check-run"] === undefined && values.summary === undefined) writeReport(markdown);
   return shouldFail(report, values["fail-on"]!) ? 1 : 0;
 }
 
@@ -392,6 +429,130 @@ async function commandSmoke(argv: string[]): Promise<number> {
   return text.status === "scored" && visual.status === "scored" && !boxFailed ? 0 : 1;
 }
 
+const CONTEXT_OPTIONS = {
+  "repo-slug": { type: "string" },
+  "head-sha": { type: "string" },
+  "run-id": { type: "string" },
+  number: { type: "string" },
+  "stage1-run-id": { type: "string" },
+  server: { type: "string" },
+  "images-in-check-run": { type: "boolean" },
+} as const;
+
+type ContextValues = {
+  "repo-slug"?: string;
+  "head-sha"?: string;
+  "run-id"?: string;
+  number?: string;
+  "stage1-run-id"?: string;
+  server?: string;
+  "images-in-check-run"?: boolean;
+};
+
+function failOnLevel(value: string): "never" | "error" | "flag" {
+  if (value === "never" || value === "error" || value === "flag") return value;
+  throw new UsageError(`--fail-on must be never, error, or flag, got ${value}`);
+}
+
+/** Builds the summary context. Every value is checked again where links are built, so a bad one drops its link. */
+function summaryContext(values: ContextValues, failOn: "never" | "error" | "flag"): SummaryContext {
+  const number = values.number === undefined ? undefined : Number(values.number);
+  if (number !== undefined && (!Number.isInteger(number) || number < 1)) throw new UsageError(`--number must be a positive whole number, got ${values.number}`);
+  return {
+    ...(values["repo-slug"] !== undefined ? { repo: values["repo-slug"] } : {}),
+    ...(values["head-sha"] !== undefined ? { headSha: values["head-sha"] } : {}),
+    ...(values["run-id"] !== undefined ? { runId: values["run-id"] } : {}),
+    ...(number !== undefined ? { number } : {}),
+    ...(values["stage1-run-id"] !== undefined ? { stage1RunId: values["stage1-run-id"] } : {}),
+    ...(values.server !== undefined ? { server: values.server } : {}),
+    ...(values["images-in-check-run"] === true ? { imagesInCheckRun: true } : {}),
+    failOn,
+  };
+}
+
+function readReport(path: string): { report: DocsDriftReport; digest: string } {
+  const bytes = readFileSync(path);
+  let report: unknown;
+  try {
+    report = JSON.parse(bytes.toString("utf8"));
+  } catch (err) {
+    throw new UsageError(`--report ${path} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const r = report as Partial<DocsDriftReport> | null;
+  if (r === null || typeof r !== "object" || r.tool !== "@goodhunch/docs-drift" || r.schemaVersion !== 1) {
+    throw new UsageError(`--report ${path} isn't a docs-drift report with schemaVersion 1`);
+  }
+  return { report: report as DocsDriftReport, digest: createHash("sha256").update(bytes).digest("hex").slice(0, 16) };
+}
+
+async function commandRender(argv: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      report: { type: "string" },
+      summary: { type: "string" },
+      "check-run": { type: "string" },
+      overlays: { type: "string" },
+      images: { type: "string" },
+      "image-refs": { type: "string", default: "html" },
+      "image-fallback-url": { type: "string" },
+      "attachments-out": { type: "string" },
+      "fail-on": { type: "string", default: "never" },
+      ...CONTEXT_OPTIONS,
+    },
+  });
+  if (values.report === undefined) throw new UsageError("render needs --report <report.json>");
+  const { report, digest } = readReport(values.report);
+  const refs = values["image-refs"];
+  if (refs !== "html" && refs !== "attach") throw new UsageError(`--image-refs must be html or attach, got ${refs}`);
+  let images: Record<string, ScreenshotImages> = {};
+  const attachments: string[] = [];
+  if (refs === "attach") {
+    if (values.overlays === undefined) throw new UsageError("--image-refs attach needs --overlays <dir>");
+    const manifest = readImageManifest(resolve(values.overlays));
+    images = attachImages(manifest);
+    for (const e of hostedEntries(manifest)) {
+      if (e.focus !== null) attachments.push(`${e.focus}#Zoom on the changed regions of ${e.imagePath.replace(/[\r\n#]/g, " ")}`);
+    }
+  } else if (values.images !== undefined) {
+    images = readImagesFile(resolve(values.images));
+  }
+  const ctx: SummaryContext = {
+    ...summaryContext(values, failOnLevel(values["fail-on"]!)),
+    images,
+    imageRefs: refs,
+    reportDigest: digest,
+    ...(values["image-fallback-url"] !== undefined && values["image-fallback-url"] !== "" ? { imageFallbackUrl: values["image-fallback-url"] } : {}),
+  };
+  const markdown = renderRichSummary(report, ctx);
+  if (values.summary !== undefined) writeOut(values.summary, markdown);
+  if (values["check-run"] !== undefined) {
+    writeOut(values["check-run"], `${JSON.stringify(renderCheckRun(report, markdown, runUrl(ctx, "#artifacts")), null, 2)}\n`);
+  }
+  if (values["attachments-out"] !== undefined) writeOut(values["attachments-out"], attachments.map((a) => `${a}\n`).join(""));
+  if (values.summary === undefined && values["check-run"] === undefined) writeReport(markdown);
+  return 0;
+}
+
+export async function commandPublishImages(argv: string[], gh: GhExec = createGhExec()): Promise<number> {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      overlays: { type: "string" },
+      "repo-slug": { type: "string" },
+      "run-id": { type: "string" },
+      out: { type: "string" },
+    },
+  });
+  if (values.overlays === undefined || values["repo-slug"] === undefined || values["run-id"] === undefined || values.out === undefined) {
+    throw new UsageError("publish-images needs --overlays, --repo-slug, --run-id, and --out");
+  }
+  const published = await publishRunImages({ gh, repo: values["repo-slug"], runId: values["run-id"], dir: resolve(values.overlays) });
+  writeOut(values.out, `${JSON.stringify(published === null ? { images: {} } : published, null, 2)}\n`);
+  log(published === null ? "no screenshots to host" : `hosted ${published.files} files (${published.bytes} bytes) at ${published.ref} ${published.commit}`);
+  return 0;
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   try {
@@ -402,6 +563,10 @@ export async function main(argv: string[]): Promise<number> {
         return await commandReplay(rest);
       case "smoke":
         return await commandSmoke(rest);
+      case "render":
+        return await commandRender(rest);
+      case "publish-images":
+        return await commandPublishImages(rest);
       case undefined:
       case "help":
       case "--help":
