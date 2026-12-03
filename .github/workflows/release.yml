@@ -15,7 +15,7 @@
 # The major tag stays a bare tag with no release, which keeps it movable under immutable
 # releases. Only the tag job holds contents write. GitHub may refuse a GITHUB_TOKEN ref update
 # that points at commits with workflow files, so on refusal the job prints the git commands to
-# move the tag by hand. See RELEASING.md.
+# move the tag by hand.
 
 name: release
 

@@ -73,7 +73,7 @@ Set `TYPESAFE_API_KEY` and drop `--stub`, or pass `--live` to `supply-chain`, to
 
 ## Use it
 
-GoodHunch ships as one repository with one GitHub Marketplace action, two composite actions, and four reusable workflows. Pin each by a full commit SHA with the version in a comment. The SHA below is a placeholder until the first release exists, and GitHub can't resolve it, so swap in the release commit before you use a line. [`RELEASING.md`](RELEASING.md) covers how each release is cut.
+GoodHunch ships as one repository with one GitHub Marketplace action, two composite actions, and four reusable workflows. Pin each by a full commit SHA with the version in a comment. The SHA below is a placeholder until the first release exists, and GitHub can't resolve it, so swap in the release commit before you use a line.
 
 | What | Runs | Needs the key | `uses` line |
 | --- | --- | --- | --- |
