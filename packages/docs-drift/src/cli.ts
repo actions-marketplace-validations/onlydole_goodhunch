@@ -416,7 +416,11 @@ export async function main(argv: string[]): Promise<number> {
       process.stderr.write(`${formatLogLine(err.message)}\n${USAGE}`);
       return 2;
     }
-    throw err;
+    // Any other error can carry repo or fixture text, so its message and stack go through the log
+    // sanitizer line by line instead of the runtime's raw uncaught error print. Exit 1 as before.
+    const text = err instanceof Error ? (err.stack ?? `${err.name}: ${err.message}`) : String(err);
+    for (const line of text.split("\n")) process.stderr.write(formatLogLine(line));
+    return 1;
   }
 }
 

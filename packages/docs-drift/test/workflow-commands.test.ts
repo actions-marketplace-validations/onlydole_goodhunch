@@ -86,3 +86,46 @@ describe("repo-controlled text never passes a workflow command marker", () => {
     }
   });
 });
+
+describe("an unexpected error goes through the same sanitizer", () => {
+  const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+  const LABEL = "docs/marker##[sample]::image.png";
+
+  /** A replay fixture whose visual label names an image the case never evaluates, so replay throws. */
+  function withBrokenFixture<T>(fn: (casesDir: string) => T): T {
+    const dir = mkdtempSync(join(tmpdir(), "docs-drift-replay-error-"));
+    try {
+      const caseDir = join(dir, "broken");
+      mkdirSync(join(caseDir, "repo", "docs"), { recursive: true });
+      writeFileSync(join(caseDir, "repo", "docs", "guide.md"), "# Guide\n");
+      writeFileSync(join(caseDir, "pr.diff"), "");
+      writeFileSync(join(caseDir, "case.json"), JSON.stringify({ id: "broken", project: "p", title: "t", labels: { visual: { [LABEL]: true } } }));
+      return fn(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("main logs the message and stack escaped and returns 1", async () => {
+    await withBrokenFixture(async (casesDir) => {
+      const run = await captured(["replay", "--stub", "--fixtures", casesDir]);
+      expect(run.code).toBe(1);
+      expect(run.stderr).toContain("no screenshot pair evaluated for labeled image");
+      expect(run.stderr).not.toContain("##[");
+      expect(run.stderr).not.toContain("::");
+      for (const line of run.stderr.trimEnd().split("\n")) expect(line.startsWith("docs-drift: ")).toBe(true);
+    });
+  });
+
+  test("the CLI entry point prints no raw marker and exits 1", () => {
+    withBrokenFixture((casesDir) => {
+      const run = Bun.spawnSync(["bun", CLI, "replay", "--stub", "--fixtures", casesDir], { stdin: "ignore" });
+      const stderr = run.stderr.toString();
+      expect(run.exitCode).toBe(1);
+      expect(stderr).toContain("no screenshot pair evaluated for labeled image");
+      expect(stderr).not.toContain("##[");
+      expect(stderr).not.toContain("::");
+      expect(run.stdout.toString()).not.toContain("##[");
+    });
+  });
+});
