@@ -1,0 +1,99 @@
+# GoodHunch, the GitHub Marketplace listing.
+#
+# This root action runs docs-drift stage 1, the secretless deterministic checks, on a checked out
+# pull request. It needs no key and calls no model, so it is safe on pull_request runs from forks
+# with a read-only token. It runs the same check.sh as actions/docs-drift-deterministic.
+#
+# Everything runs from this action's own download at github.action_path, which is the commit
+# named after the @ in the caller's uses line. Nothing from the caller's pull request is
+# installed, built, or run. Pin the ref to a full 40-character commit SHA.
+#
+# The keyed stages stay reusable workflows, because they hold the API key in a protected
+# environment and split permissions across jobs, which a composite action can't do. See the
+# README "Use it" section for every uses line.
+
+name: GoodHunch docs-drift check
+description: Secretless checks that flag docs a pull request made wrong, such as a removed flag the README still shows.
+author: onlydole
+
+branding:
+  icon: book-open
+  color: blue
+
+inputs:
+  repo:
+    description: Path to the checked out repository, relative to the workspace.
+    required: false
+    default: .
+  base:
+    description: >-
+      Commit to diff against, as git diff <base>...HEAD. The default fits the merge commit that
+      actions/checkout fetches on pull_request, where HEAD^1 is the base the pull request merged onto.
+    required: false
+    default: HEAD^1
+  exclude:
+    description: Repo-relative paths to ignore, one per line.
+    required: false
+    default: ""
+  doc-globs:
+    description: >-
+      Extra repo-relative globs to treat as docs, one per line, such as site/**/*.html. Markdown
+      and HTML under docs/ are always read.
+    required: false
+    default: ""
+  asset-parity:
+    description: >-
+      Repo-relative path of a JSON manifest that lists copied doc assets, as {"copies": [{"source",
+      "target"}]}. The action reads it from a trusted base commit, so a pull request can't edit or
+      delete its own parity rules. That commit is the event's base SHA on pull_request and
+      merge_group events. Other events have no base the pull request can't pick, so parity isn't
+      checked there. Each pair must match by SHA-256 at the pull request head. When no trusted
+      manifest is found, the report says parity wasn't checked.
+    required: false
+    default: ""
+  fail-on:
+    description: >-
+      When to fail the step. Use never to only report, or error to fail when a deterministic
+      error is found. Start with never.
+    required: false
+    default: never
+  bun-version:
+    description: Bun version that runs the tool.
+    required: false
+    default: 1.4.4
+
+outputs:
+  has_errors:
+    description: The string true when at least one deterministic error was found, and false otherwise.
+    value: ${{ steps.check.outputs.has_errors }}
+  report_path:
+    description: Absolute path of the JSON report. The Markdown checklist is report.md in the same directory.
+    value: ${{ steps.check.outputs.report_path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Install the pinned tool without lifecycle scripts
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH"
+        bun install --frozen-lockfile --ignore-scripts
+
+    - name: Run deterministic checks
+      id: check
+      shell: bash
+      env:
+        REPO_DIR: ${{ inputs.repo }}
+        BASE: ${{ inputs.base }}
+        EXCLUDE: ${{ inputs.exclude }}
+        DOC_GLOBS: ${{ inputs.doc-globs }}
+        ASSET_PARITY: ${{ inputs.asset-parity }}
+        EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: bash "$GITHUB_ACTION_PATH/actions/docs-drift-deterministic/check.sh"

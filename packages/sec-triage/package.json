@@ -1,6 +1,6 @@
 {
   "name": "@goodhunch/sec-triage",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Maintainer shield against AI-generated security reports. Deterministic path, symbol, and repro checks first, then a fail-closed Jev triage rubric.",

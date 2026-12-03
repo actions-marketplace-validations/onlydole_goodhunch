@@ -4,15 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildSiteData,
+  CAPTURE_INPUTS_SHA256,
   CAPTURE_SCRIPT,
   captionFor,
   contrastRatio,
   PARITY_MANIFEST_PATH,
   renderSiteData,
+  LIVE_RUN_SHA256,
   SCREENS,
   SITE_DATA_PATH,
   type ScreenSpec,
 } from "./site-data.ts";
+import { LIVE_RUN_PATH, projectLiveRun, renderLiveRun, sha256, type DocsDriftReport, type LiveRun } from "./live-run.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const html = readFileSync(join(ROOT, "docs/index.html"), "utf8");
@@ -23,18 +26,46 @@ function decode(text: string): string {
 
 const CAPTURE_SOURCE = readFileSync(join(ROOT, CAPTURE_SCRIPT), "utf8");
 
-/** Builds the site data against a copy of the repo after `edit` changes files under demo. */
-function buildWithDemoEdit(edit: (demoRoot: string) => void) {
+/**
+ * Builds the site data against a copy of the repo after `edit` changes files under `dir`. `pin`
+ * picks the live-run.json hash the build expects, given the copy's root.
+ */
+function buildWithEdit(dir: "demo" | "docs", edit: (root: string) => void, pin: (root: string) => string = () => LIVE_RUN_SHA256) {
   const root = mkdtempSync(join(tmpdir(), "site-data-pin-"));
   try {
-    for (const entry of readdirSync(ROOT)) if (entry !== "demo") symlinkSync(join(ROOT, entry), join(root, entry));
-    cpSync(join(ROOT, "demo"), join(root, "demo"), { recursive: true });
+    for (const entry of readdirSync(ROOT)) if (entry !== dir) symlinkSync(join(ROOT, entry), join(root, entry));
+    cpSync(join(ROOT, dir), join(root, dir), { recursive: true });
     edit(root);
-    return buildSiteData(root);
+    return buildSiteData(root, SCREENS, pin(root));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+const buildWithDemoEdit = (edit: (root: string) => void) => buildWithEdit("demo", edit);
+
+const LIVE_RUN_TEXT = readFileSync(join(ROOT, LIVE_RUN_PATH), "utf8");
+const currentPin = (root: string) => sha256(new Uint8Array(readFileSync(join(root, LIVE_RUN_PATH))));
+
+/**
+ * Builds after `mutate` edits a copy of live-run.json. With `repin`, the build expects the edited
+ * file's hash, which shows what the checks behind the pin catch on their own.
+ */
+const withLiveRun = (mutate: (run: LiveRun & { screens: any[]; cost: any }) => void, repin: boolean) => () =>
+  buildWithEdit(
+    "docs",
+    (root) => {
+      const run = JSON.parse(LIVE_RUN_TEXT);
+      mutate(run);
+      const next = renderLiveRun(run);
+      expect(next).not.toBe(LIVE_RUN_TEXT);
+      writeFileSync(join(root, LIVE_RUN_PATH), next);
+    },
+    repin ? currentPin : undefined,
+  );
+
+const screenOf = (run: { screens: any[] }, id: string) => run.screens.find((s) => s.imagePath === `docs/img/${id}.png`);
+const checkOf = (run: { screens: any[] }, id: string, key: string) => screenOf(run, id).checks.find((c: any) => c.key === key);
 
 const withCapture = (edit: (source: string) => string) => () =>
   buildWithDemoEdit((root) => {
@@ -88,21 +119,56 @@ describe("GitHub Pages demo data", () => {
     }
   });
 
-  test("records the scores and boxes the overlays show, with boxes inside the image", () => {
-    const byId = Object.fromEntries(data.visual.screens.map((s) => [s.id, s]));
-    expect(byId["cluster-settings"]!.flagged.map((f) => `${f.key} ${f.probability}`)).toEqual(["changed_label 0.99"]);
-    expect(byId["overview"]!.flagged.map((f) => `${f.key} ${f.probability}`)).toEqual(["layout_shift 0.99"]);
-    expect(byId["deploy-form"]!.flagged.map((f) => `${f.key} ${f.probability}`)).toEqual([
-      "truncated_text 0.98",
-      "contrast_regression 0.96",
-    ]);
-    expect(byId["audit-log"]!.identical).toBe(true);
-    // The Settings box spans both renamed buttons, which start at x 642 and end at x 907 of 960.
-    const settings = byId["cluster-settings"]!.flagged[0]!.box;
-    expect(settings.left * 960).toBeLessThan(755);
-    expect((settings.left + settings.width) * 960).toBeGreaterThan(900);
+  test("every check on every changed screen shows the recorded run's score and band", () => {
+    const run = JSON.parse(LIVE_RUN_TEXT) as LiveRun;
+    const scores = Object.fromEntries(
+      data.visual.screens.map((s) => [s.id, s.scores?.map((c) => `${c.key} ${c.probability} ${c.band}`) ?? null]),
+    );
+    expect(scores).toEqual({
+      "cluster-settings": ["layout_shift 0.67 uncertain", "changed_label 0.99 flag", "truncated_text 0.03 clear", "contrast_regression 0.44 uncertain"],
+      "deploy-form": ["layout_shift 0.34 uncertain", "changed_label 0.96 flag", "truncated_text 0.98 flag", "contrast_regression 0.97 flag"],
+      overview: ["layout_shift 1.00 flag", "changed_label 0.35 uncertain", "truncated_text 0.10 clear", "contrast_regression 0.35 uncertain"],
+      "audit-log": null,
+    });
     for (const screen of data.visual.screens) {
-      for (const f of screen.flagged) {
+      const live = run.screens.find((s) => s.imagePath === `docs/img/${screen.id}.png`)!;
+      expect(screen.scores?.map((c) => [c.key, Number(c.probability), c.band]) ?? null).toEqual(
+        live.checks?.map((c) => [c.key, Number(c.probability.toFixed(2)), c.band]) ?? null,
+      );
+    }
+    expect(data.visual.liveRun).toEqual({
+      source: LIVE_RUN_PATH,
+      date: "2026-12-02",
+      model: "jev-1.14.0",
+      screens: 4,
+      scored: 3,
+      calls: 6,
+      inputTokens: 56350,
+      cost: "$0.00237",
+    });
+    expect(html).not.toContain("not recorded");
+  });
+
+  test("boxes are the ones the overlays draw, inside the image", () => {
+    const byId = Object.fromEntries(data.visual.screens.map((s) => [s.id, s]));
+    const drawn = (id: string) => byId[id]!.boxes.map((f) => `${f.band} ${f.key} ${f.probability}`);
+    expect(drawn("cluster-settings")).toEqual(["flag changed_label 0.99"]);
+    expect(drawn("overview")).toEqual(["flag layout_shift 1.00"]);
+    // changed_label 0.96 shares the truncated_text box, so the overlay draws it once at 0.98.
+    // contrast_regression spans two separate faded text lines, so each gets its own tight box.
+    expect(drawn("deploy-form")).toEqual([
+      "flag contrast_regression 0.97",
+      "flag contrast_regression 0.97",
+      "flag truncated_text 0.98",
+    ]);
+    expect(byId["audit-log"]!.boxes).toEqual([]);
+    expect(byId["audit-log"]!.identical).toBe(true);
+    // Snapped to the full renamed action bar (Discard draft + Apply & Reload), from x 642 to x 906 of 960.
+    const settings = byId["cluster-settings"]!.boxes[0]!.box;
+    expect(Math.round(settings.left * 960)).toBe(642);
+    expect(Math.round((settings.left + settings.width) * 960)).toBe(907);
+    for (const screen of data.visual.screens) {
+      for (const f of screen.boxes) {
         expect(f.box.left).toBeGreaterThanOrEqual(0);
         expect(f.box.top).toBeGreaterThanOrEqual(0);
         expect(f.box.left + f.box.width).toBeLessThanOrEqual(1);
@@ -111,14 +177,114 @@ describe("GitHub Pages demo data", () => {
     }
   });
 
-  test("a score or box that differs from the recorded overlay fails the build", () => {
-    const withScore = (p: number): ScreenSpec[] =>
-      SCREENS.map((s) => (s.id === "overview" ? { ...s, recorded: [{ ...s.recorded[0]!, probability: p }] } : s));
-    expect(() => buildSiteData(ROOT, withScore(1))).toThrow(/doesn't reproduce docs\/assets\/docs__img__overview\.annotated\.png/);
-    const oneRegion = SCREENS.map((s) =>
-      s.id === "overview" ? { ...s, recorded: [{ ...s.recorded[0]!, regions: [0] }] } : s,
+  test("an unedited copy of live-run.json builds", () => {
+    expect(buildWithEdit("docs", () => {}).visual).toEqual(data.visual);
+  });
+
+  test("a tampered score in live-run.json fails the build", () => {
+    const PIN = /not the recorded run in LIVE_RUN_SHA256/;
+    // A score no overlay draws, in the same band. Only the pin can catch this one.
+    const quiet = (run: any) => (checkOf(run, "cluster-settings", "layout_shift").probability = 0.68);
+    expect(withLiveRun(quiet, false)).toThrow(PIN);
+    // Behind the pin, a score that leaves its band fails routing.
+    const crossesBand = (run: any) => (checkOf(run, "overview", "contrast_regression").probability = 0.25);
+    expect(withLiveRun(crossesBand, false)).toThrow(PIN);
+    expect(withLiveRun(crossesBand, true)).toThrow(/overview\.png contrast_regression p 0\.25 routes to clear, not uncertain/);
+    // A drawn score, kept consistent with its screen, no longer reproduces the overlay.
+    const drawn = (run: any) => {
+      checkOf(run, "overview", "layout_shift").probability = 0.99;
+      screenOf(run, "overview").probability = 0.99;
+    };
+    expect(withLiveRun(drawn, true)).toThrow(/re-rendering the recorded scores and boxes doesn't reproduce docs\/assets\/docs__img__overview\.annotated\.png/);
+    // So does a moved box that no longer lands on the same region.
+    const moved = (run: any) => {
+      checkOf(run, "deploy-form", "truncated_text").box.left = 0.05;
+      checkOf(run, "deploy-form", "truncated_text").box.right = 0.2;
+    };
+    expect(withLiveRun(moved, true)).toThrow(/doesn't reproduce docs\/assets\/docs__img__deploy-form/);
+    // And totals that don't add up.
+    expect(withLiveRun((run) => (run.cost.inputTokens = 50000), true)).toThrow(/add up to 56350 input tokens/);
+  });
+
+  test("a check missing from live-run.json fails the build instead of showing as not recorded", () => {
+    const drop = (key: string) => (run: any) => {
+      const screen = screenOf(run, "cluster-settings");
+      screen.checks = screen.checks.filter((c: any) => c.key !== key);
+    };
+    expect(withLiveRun(drop("truncated_text"), false)).toThrow(/not the recorded run/);
+    expect(withLiveRun(drop("truncated_text"), true)).toThrow(/cluster-settings: docs\/assets\/live-run\.json has 0 truncated_text scores, not 1/);
+    // A dropped screen fails too. One with Jev calls breaks the totals, so drop the one without.
+    const dropScreen = (run: any) => (run.screens = run.screens.filter((s: any) => s.imagePath !== "docs/img/audit-log.png"));
+    expect(withLiveRun(dropScreen, true)).toThrow(/records docs\/img\/cluster-settings\.png, docs\/img\/deploy-form\.png, docs\/img\/overview\.png, and the demo shows/);
+  });
+
+  test("an overlay that doesn't match the recorded run fails the build", () => {
+    const overlay = "docs/assets/docs__img__deploy-form.annotated.png";
+    const swap = (root: string) =>
+      writeFileSync(join(root, overlay), readFileSync(join(ROOT, "docs/assets/docs__img__overview.annotated.png")));
+    expect(() => buildWithEdit("docs", swap)).toThrow(/deploy-form: docs\/assets\/docs__img__deploy-form\.annotated\.png isn't the overlay the recorded run wrote/);
+    // Pinning the swapped file's hash in live-run.json still fails, because the scores don't draw it.
+    expect(() =>
+      buildWithEdit(
+        "docs",
+        (root) => {
+          swap(root);
+          const run = JSON.parse(LIVE_RUN_TEXT);
+          screenOf(run, "deploy-form").overlay.sha256 = sha256(new Uint8Array(readFileSync(join(root, overlay))));
+          writeFileSync(join(root, LIVE_RUN_PATH), renderLiveRun(run));
+        },
+        currentPin,
+      ),
+    ).toThrow(/re-rendering the recorded scores and boxes doesn't reproduce docs\/assets\/docs__img__deploy-form/);
+  });
+
+  test("demo/live-run.ts keeps only a full live run", () => {
+    const run = JSON.parse(LIVE_RUN_TEXT) as LiveRun;
+    // The report fields the projection reads, rebuilt from the recorded file.
+    const decision = (band: string) => ({ band, escalatedDueToFailure: false });
+    const meta = (screen: LiveRun["screens"][number], step: string) => {
+      const c = screen.calls.find((x) => x.step === step);
+      return c === undefined ? null : { model: c.model, requestId: c.requestId, inputTokens: c.inputTokens, estimatedCostUsd: c.costUsd };
+    };
+    const report = (): any => ({
+      tool: run.tool,
+      mode: "live",
+      models: run.models,
+      thresholds: run.thresholds,
+      visualSkipped: [],
+      cost: { calls: run.cost.calls, callsWithUsage: run.cost.callsWithUsage, reportedInputTokens: run.cost.inputTokens, reportedCostUsd: run.cost.costUsd },
+      visual: run.screens.map((s) => ({
+        imagePath: s.imagePath,
+        status: s.status,
+        decision: decision(s.band),
+        probability: s.probability,
+        deterministic: { storedSha256: s.storedSha256, freshSha256: s.freshSha256 },
+        checks: s.checks?.map((c) => ({ ...c, decision: decision(c.band), boxError: null })) ?? null,
+        meta: { checks: meta(s, "checks"), boxes: meta(s, "boxes") },
+        error: null,
+      })),
+    });
+    const overlaySha = (name: string) => run.screens.find((s) => s.overlay?.path === `docs/assets/${name}`)!.overlay!.sha256;
+    const project = (r: DocsDriftReport) => projectLiveRun(r, run.date, overlaySha);
+    expect(renderLiveRun(project(report()))).toBe(LIVE_RUN_TEXT);
+    expect(() => project({ ...report(), mode: "stub" })).toThrow(/stub run, not a live one/);
+    const failedBox = report();
+    failedBox.visual[0].checks[1].boxError = "HTTP 500";
+    expect(() => project(failedBox)).toThrow(/changed_label box failed in the run/);
+    const missing = report();
+    missing.visual[1].checks.pop();
+    expect(() => project(missing)).toThrow(/has 0 contrast_regression scores/);
+  });
+
+  test("the recorded run scored the pinned captures", () => {
+    const run = JSON.parse(LIVE_RUN_TEXT) as LiveRun;
+    for (const screen of run.screens) {
+      expect(screen.storedSha256).toBe(CAPTURE_INPUTS_SHA256[`demo/ui-drift/repo/${screen.imagePath}`]!);
+      expect(screen.freshSha256).toBe(CAPTURE_INPUTS_SHA256[`demo/ui-drift/fresh/${screen.imagePath}`]!);
+    }
+    expect(withLiveRun((run) => (screenOf(run, "overview").freshSha256 = "0".repeat(64)), true)).toThrow(
+      /overview: docs\/assets\/live-run\.json scored different captures than demo\/ui-drift holds/,
     );
-    expect(() => buildSiteData(ROOT, oneRegion)).toThrow(/doesn't reproduce/);
   });
 
   test("captions are built from facts the capture source shows", () => {

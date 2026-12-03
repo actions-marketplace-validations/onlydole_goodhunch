@@ -1,0 +1,63 @@
+# Deletes the hidden refs that docs-drift stage 2 makes to host screenshot images.
+#
+# Each stage 2 run on a public repository commits the flagged screenshots' PNGs to
+# refs/goodhunch/runs/<run_id>, so the check run can embed them with raw.githubusercontent.com
+# URLs. This workflow deletes every such ref whose commit is older than `days`. Old check runs
+# lose their images once GitHub drops the unreferenced commit, which can take a while after the
+# ref goes. Newer runs keep theirs.
+#
+# It reads no pull request data and runs no tool code, only gh and jq. It touches no ref outside
+# refs/goodhunch/runs/, and only names made of digits.
+#
+# The calling job grants contents write.
+
+name: reusable docs-drift prune
+
+on:
+  workflow_call:
+    inputs:
+      days:
+        description: Keep run refs whose commit is newer than this many days, from 1 to 3650.
+        required: false
+        type: string
+        default: "14"
+
+permissions: {}
+
+jobs:
+  prune:
+    name: Delete old run refs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # delete refs/goodhunch/runs/* refs, nothing else
+    steps:
+      - name: Delete run refs older than the retention window
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$DAYS" =~ ^[1-9][0-9]{0,3}$ ]] || [ "$DAYS" -gt 3650 ]; then
+            echo "::error title=docs-drift prune::days must be a whole number from 1 to 3650."
+            exit 1
+          fi
+          cutoff=$(( $(date -u +%s) - DAYS * 86400 ))
+          gh api --paginate "repos/${REPO}/git/matching-refs/goodhunch/runs/" --jq '.[] | "\(.ref) \(.object.sha)"' > "$RUNNER_TEMP/refs.txt"
+          kept=0
+          deleted=0
+          while read -r ref sha; do
+            if ! [[ "$ref" =~ ^refs/goodhunch/runs/[0-9]{1,20}$ ]] || ! [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]]; then
+              continue
+            fi
+            when=$(gh api "repos/${REPO}/git/commits/${sha}" --jq .committer.date)
+            if [ "$(jq -rn --arg d "$when" '$d | fromdateiso8601')" -lt "$cutoff" ]; then
+              gh api --method DELETE "repos/${REPO}/git/${ref}" > /dev/null
+              echo "deleted ${ref}"
+              deleted=$((deleted + 1))
+            else
+              kept=$((kept + 1))
+            fi
+          done < "$RUNNER_TEMP/refs.txt"
+          echo "Deleted ${deleted} run refs older than ${DAYS} days and kept ${kept}." >> "$GITHUB_STEP_SUMMARY"

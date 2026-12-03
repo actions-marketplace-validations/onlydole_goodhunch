@@ -148,23 +148,55 @@ function escapeProperty(value: string): string {
   return escapeData(value).replace(/:/g, "%3A").replace(/,/g, "%2C");
 }
 
-/** GitHub Actions workflow commands, one per deterministic finding plus one for the decision. */
+/** GitHub shows at most this many error, and this many warning, annotations from one step. */
+export const STEP_ANNOTATION_LIMIT = 10;
+
+/**
+ * GitHub Actions workflow commands, one per deterministic finding plus one for the decision.
+ *
+ * Deny findings come first. A finding inside a published package or action has no file in this
+ * repository, so it carries its path in the title and no `file` property. Findings past GitHub's
+ * per-step limit collapse into one notice that points at the job summary.
+ */
 export function renderAnnotations(report: GateReport): string[] {
-  const lines = report.deterministic.findings.map((f) => {
+  const scope = new Map(report.deterministic.files.map((f) => [f.path, f.scope] as const));
+  const decisionLevel =
+    report.clearedBy !== null ? "notice" : report.decision === "block-and-escalate" ? "error" : report.decision === "human-review" ? "warning" : null;
+  const budget = {
+    error: STEP_ANNOTATION_LIMIT - (decisionLevel === "error" ? 1 : 0),
+    warning: STEP_ANNOTATION_LIMIT - (decisionLevel === "warning" ? 1 : 0),
+  };
+  const ordered = [...report.deterministic.findings].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "deny" ? -1 : 1));
+  const lines: string[] = [];
+  let omitted = 0;
+  for (const f of ordered) {
     const level = f.severity === "deny" ? "error" : "warning";
+    if (budget[level] <= 0) {
+      omitted++;
+      continue;
+    }
+    budget[level]--;
+    const title = `${f.rule} ${RULES[f.rule].slug}`;
+    if (scope.get(f.file) === "dependency") {
+      const where = `${f.file}${f.line !== null ? `:${f.line}` : ""}`;
+      lines.push(`::${level} title=${escapeProperty(`${title} in a package`)}::${escapeData(`${RULES[f.rule].title}. ${where} ${f.evidence}`)}`);
+      continue;
+    }
     const props = [`file=${escapeProperty(f.file)}`];
     if (f.line !== null) props.push(`line=${f.line}`);
-    props.push(`title=${escapeProperty(`${f.rule} ${RULES[f.rule].slug}`)}`);
-    return `::${level} ${props.join(",")}::${escapeData(`${RULES[f.rule].title}. ${f.evidence}`)}`;
-  });
+    props.push(`title=${escapeProperty(title)}`);
+    lines.push(`::${level} ${props.join(",")}::${escapeData(`${RULES[f.rule].title}. ${f.evidence}`)}`);
+  }
+  if (omitted > 0) {
+    lines.push(`::notice title=${escapeProperty("supply-chain")}::${escapeData(`${omitted} more findings are in the job summary and the supply-chain-report JSON.`)}`);
+  }
   if (report.clearedBy !== null) {
     lines.push(
       `::notice title=${escapeProperty("supply-chain cleared")}::${escapeData(`human-review cleared by maintainer approval from ${report.clearedBy.login}`)}`,
     );
-  } else if (report.decision !== "auto-merge-safe") {
-    const level = report.decision === "block-and-escalate" ? "error" : "warning";
+  } else if (decisionLevel !== null) {
     lines.push(
-      `::${level} title=${escapeProperty(`supply-chain ${report.decision}`)}::${escapeData(`Auto-merge paused. Reasons ${report.reasons.join(" ")}`)}`,
+      `::${decisionLevel} title=${escapeProperty(`supply-chain ${report.decision}`)}::${escapeData(`Auto-merge paused. Reasons ${report.reasons.join(" ")}`)}`,
     );
   }
   return lines;

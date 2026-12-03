@@ -189,7 +189,15 @@ An integrity failure, a missing integrity, a download failure, or more than 25 c
 5. Optionally list extra maintainers in the `SUPPLY_CHAIN_MAINTAINERS` repository variable, comma separated.
 6. Optionally set the `SUPPLY_CHAIN_AUTOMERGE` repository variable to `true` and turn on "Allow auto-merge". The `automerge` job then runs on `pull_request` events for same-repository heads that the gate marks `auto-merge-safe` when the deterministic checks clear the bump with no help from Jev. That means no findings, no review floor, no missing input, and changes only to manifests, lockfiles, docs, and verified pin-only workflow edits. A bump that changes package source can still pass the gate on a low Jev score, and the job leaves it for a person. It enables GitHub auto-merge for that exact head commit. Only do this once the check is required, and pair it with a required review rule for bumps that change code, such as code owner review on `package.json` and lockfiles. GitHub keeps auto-merge on after a later push from someone with write access, so the `gate` job turns it off on every run where the deterministic checks don't clear the new head by themselves. It does this whether or not `SUPPLY_CHAIN_AUTOMERGE` is set, so unsetting the variable can't leave an armed pull request free to merge.
 
+7. Optionally set the `SUPPLY_CHAIN_STICKY_COMMENT` repository variable to `true`. The `comment` job then keeps one comment on the pull request with the gate's summary. It runs after the gate whatever the gate decided, as long as the gate produced a decision, and it holds no key. Its token can read contents and write pull request comments. The reusable workflow takes the same setting as the `sticky_comment` input, and its caller grants `pull-requests: write` because GitHub checks the comment job's permissions before the run even when the input is off.
+
 Start in shadow mode, with the check visible but not required, until a live replay on your own dependency history looks right.
+
+### Job summary, annotations, and comment
+
+`src/summary.ts` renders the job summary and the comment from the JSON report alone. Every value from the pull request, such as a path, a package name, or an evidence line, goes through the escaping helpers in `@goodhunch/core`, so it can't add a link, a mention, an image, or a table column. The fix steps are fixed sentences chosen by the rules that fired. The ignore snippet lists only packages whose name and version match a plain pattern, so the snippet can't carry Markdown or YAML of its own. The summary stays under GitHub's 65,535-character limit by cutting at a line break, closing any open section, and linking the report artifact.
+
+`render --report <path>` rebuilds the same summary from a saved report, which is how the `comment` job works without the key or the pull request. The comment tool in `@goodhunch/core` finds the comment by marker and author, skips the edit when nothing changed, and never touches another author's comment.
 
 ## Limits
 

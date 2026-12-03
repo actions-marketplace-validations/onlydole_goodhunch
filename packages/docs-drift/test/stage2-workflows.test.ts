@@ -97,7 +97,7 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
         const argsLog = join(dir, "args.txt");
         writeFileSync(
           join(bin, "bun"),
-          `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${argsLog}"\nmkdir -p "$RUNNER_TEMP/docs-drift"\necho report > "$RUNNER_TEMP/docs-drift/report.md"\n`,
+          `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${argsLog}"\nmkdir -p "$RUNNER_TEMP/docs-drift"\necho report > "$RUNNER_TEMP/docs-drift/report.md"\necho summary > "$RUNNER_TEMP/docs-drift/summary.md"\n`,
         );
         chmodSync(join(bin, "bun"), 0o755);
         const script = stepScript(file, "jev", "Run Jev checks");
@@ -115,6 +115,12 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
             MAX_CANDIDATES: "25",
             LOW: "",
             HIGH: "",
+            FAIL_ON: "never",
+            HEAD_SHA: "a".repeat(40),
+            NUMBER: "7",
+            STAGE1_RUN_ID: "1",
+            GITHUB_RUN_ID: "2",
+            GITHUB_REPOSITORY: "owner/repo",
           },
         });
         expect(run.status).toBe(0);
@@ -277,7 +283,7 @@ describe("docs-drift-jev.yml publishes only with the parity rules jev used", () 
   const NUMBER = "7";
   const PARITY = ".github/docs-drift-asset-parity.json";
 
-  function publish(analyzedParity: (manifestSha: string) => string) {
+  function publish(analyzedParity: (manifestSha: string) => string, extra: { reportDir?: string; visibility?: string } = {}) {
     return withTmp((dir) => {
       const pr = join(dir, "pr");
       mkdirSync(join(pr, ".github"), { recursive: true });
@@ -298,7 +304,8 @@ describe("docs-drift-jev.yml publishes only with the parity rules jev used", () 
 
       const temp = join(dir, "runner-temp");
       mkdirSync(join(temp, "docs-drift"), { recursive: true });
-      writeFileSync(join(temp, "docs-drift", "check-run.json"), JSON.stringify({ conclusion: "success", output: { title: "t", summary: "s" } }));
+      if (extra.reportDir !== undefined) execFileSync("cp", ["-R", `${extra.reportDir}/.`, join(temp, "docs-drift")]);
+      else writeFileSync(join(temp, "docs-drift", "check-run.json"), JSON.stringify({ conclusion: "success", output: { title: "t", summary: "s" } }));
       const analyzedDiff = join(dir, "analyzed.diff");
       execFileSync(join(ROOT, ".github", "scripts", "docs-drift-diff.sh"), ["pr", tip, head, "packages/docs-drift/fixtures", analyzedDiff], { cwd: dir });
       const sha = (path: string) => execFileSync("shasum", ["-a", "256", path], { encoding: "utf8" }).split(" ")[0]!;
@@ -312,6 +319,7 @@ describe("docs-drift-jev.yml publishes only with the parity rules jev used", () 
 printf '%s\\n' "$*" >> "${calls}"
 args="$*"
 case "$args" in
+  *"/git/blobs"*|*"/git/trees"*|*"/git/commits"*|*"/git/refs"*) cat > /dev/null; echo '{"sha":"${"c".repeat(40)}"}' ;;
   *"--method POST"*) echo "https://github.com/${REPO}/runs/1" ;;
   *"--paginate"*) echo '[[{"number":${NUMBER},"head":{"sha":"${head}"}}]]' ;;
   *"repos/${REPO}/pulls/${NUMBER}"*) echo "open false ${head} main" ;;
@@ -337,10 +345,19 @@ esac
           ANALYZED: sha(analyzedDiff),
           ANALYZED_PARITY: analyzedParity(sha(join(pr, PARITY))),
           DOCS_DRIFT_EXCLUDE: "packages/docs-drift/fixtures",
+          RUN_ID: "555",
+          STAGE1_RUN_ID: "554",
+          VISIBILITY: extra.visibility ?? "",
+          FALLBACK_URL: "",
+          STICKY: "true",
         },
       });
-      const posted = readFileSync(calls, "utf8").includes("--method POST");
-      return { status: run.status, stdout: run.stdout, stderr: run.stderr, posted };
+      const log = readFileSync(calls, "utf8");
+      const posted = log.includes("check-runs");
+      const payloadPath = join(temp, "check-run-payload.json");
+      const payload = existsSync(payloadPath) ? (JSON.parse(readFileSync(payloadPath, "utf8")) as { name: string; head_sha: string; output: { summary: string } }) : null;
+      const comment = existsSync(join(temp, "publish", "comment", "comment.md")) ? readFileSync(join(temp, "publish", "comment", "comment.md"), "utf8") : null;
+      return { status: run.status, stdout: run.stdout, stderr: run.stderr, posted, payload, log, comment, head };
     });
   }
 
@@ -349,6 +366,48 @@ esac
     expect(run.stderr).toBe("");
     expect(run.status).toBe(0);
     expect(run.posted).toBe(true);
+  });
+
+  test("on a public repo, hosts the screenshots on the run ref and posts the rich check run", async () => {
+    const reportDir = mkdtempSync(join(tmpdir(), "docs-drift-report-"));
+    try {
+      const cases = join(ROOT, "packages", "docs-drift", "fixtures", "cases", "lantern-settings-label");
+      const { code } = await quietMain([
+        "check", "--stub", "--repo", join(cases, "repo"), "--diff", join(cases, "pr.diff"), "--fresh", join(cases, "fresh"),
+        "--json", join(reportDir, "report.json"), "--check-run", join(reportDir, "check-run.json"), "--overlays", join(reportDir, "overlays"), "--png",
+      ]);
+      expect(code).toBe(0);
+      const run = publish((sha) => sha, { reportDir, visibility: "public" });
+      expect(run.status).toBe(0);
+      expect(run.log).toContain("--method POST repos/owner/repo/git/refs");
+      expect(run.payload!.name).toBe("docs-drift / jev");
+      expect(run.payload!.head_sha).toBe(run.head);
+      const summary = run.payload!.output.summary;
+      expect(summary).toStartWith(`<!-- goodhunch:docs-drift:v1 pr=owner/repo#7 head=${run.head} `);
+      expect(summary).toContain(`<img src="https://raw.githubusercontent.com/owner/repo/${"c".repeat(40)}/`);
+      expect(summary).toContain("https://github.com/owner/repo/actions/runs/554#artifacts");
+      expect(run.comment).toContain("goodhunch:docs-drift:v1 pr=owner/repo#7");
+    } finally {
+      rmSync(reportDir, { recursive: true, force: true });
+    }
+  });
+
+  test("on a private repo, pushes no ref and still posts the rich check run", async () => {
+    const reportDir = mkdtempSync(join(tmpdir(), "docs-drift-report-"));
+    try {
+      const cases = join(ROOT, "packages", "docs-drift", "fixtures", "cases", "lantern-settings-label");
+      await quietMain([
+        "check", "--stub", "--repo", join(cases, "repo"), "--diff", join(cases, "pr.diff"), "--fresh", join(cases, "fresh"),
+        "--json", join(reportDir, "report.json"), "--check-run", join(reportDir, "check-run.json"), "--overlays", join(reportDir, "overlays"), "--png",
+      ]);
+      const run = publish((sha) => sha, { reportDir, visibility: "private" });
+      expect(run.status).toBe(0);
+      expect(run.log).not.toMatch(/git\/(blobs|trees|commits|refs)/);
+      expect(run.payload!.output.summary).toContain("## docs-drift found");
+      expect(run.payload!.output.summary).not.toContain("raw.githubusercontent.com");
+    } finally {
+      rmSync(reportDir, { recursive: true, force: true });
+    }
   });
 
   test("skips publishing when the manifest changed or prepare saw none", () => {

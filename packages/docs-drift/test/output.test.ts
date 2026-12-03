@@ -79,7 +79,7 @@ describe("overlays", () => {
     expect(overlayBoxes(synthetic, { includeUncertain: true }).map((b) => b.kind)).toEqual(["uncertain", "flag"]);
   });
 
-  test("coarse model boxes snap cleanly to overlapping deterministic pixel-diff regions", () => {
+  test("coarse model boxes snap cleanly to overlapping deterministic pixel-diff regions without clipping shifted edges", () => {
     const synthetic = {
       imagePath: "docs/img/cluster-settings.png",
       status: "scored",
@@ -99,7 +99,49 @@ describe("overlays", () => {
     } as unknown as VisualDriftResult;
     const boxes = overlayBoxes(synthetic);
     expect(boxes).toHaveLength(1);
-    expect(boxes[0]!.box).toEqual({ top: 0.608, left: 0.688, bottom: 0.672, right: 0.945 });
+    expect(boxes[0]!.box).toEqual({ top: 0.608, left: 0.669, bottom: 0.672, right: 0.945 });
+  });
+
+  test("element snapping expands a bisecting box to the full button and trims dead space left by an older wider button", () => {
+    const fresh = new Canvas(400, 200, "#111c33");
+    fresh.fillRect(260, 120, 110, 36, "#2563eb");
+    const result = {
+      imagePath: "docs/img/deploy.png",
+      status: "scored",
+      decision: { band: "flag", probability: 0.98, reason: "flag", escalatedDueToFailure: false },
+      probability: 0.98,
+      deterministic: {
+        pixelDiff: {
+          regions: [{ box: { top: 120 / 200, left: 200 / 400, bottom: 156 / 200, right: 370 / 400 }, changedPixels: 3400 }],
+        },
+      },
+      checks: [
+        {
+          key: "truncated_text",
+          probability: 0.98,
+          box: { top: 122 / 200, left: 270 / 400, bottom: 150 / 200, right: 350 / 400 },
+          boxConfidence: 0.2,
+          decision: { band: "flag" },
+        },
+      ],
+    } as unknown as VisualDriftResult;
+    const boxes = overlayBoxes(result, { image: fresh });
+    expect(boxes).toHaveLength(1);
+    expect(Math.round(boxes[0]!.box.left * 400)).toBe(260);
+    expect(Math.round(boxes[0]!.box.right * 400)).toBe(370);
+    expect(Math.round(boxes[0]!.box.top * 200)).toBe(120);
+    expect(Math.round(boxes[0]!.box.bottom * 200)).toBe(156);
+  });
+
+  test("label layout avoids bright heading text directly above a box", async () => {
+    const { LabelLayout } = await import("../src/overlay.ts");
+    const fresh = new Canvas(400, 200, "#0f172a");
+    // Simulate a bright heading directly above the boxed subtitle.
+    fresh.fillRect(40, 20, 160, 24, "#ffffff");
+    const box = { x: 40, y: 52, width: 150, height: 14 };
+    const layout = new LabelLayout(400, 200, fresh, [box]);
+    const placed = layout.place(box, 120, 14);
+    expect(placed.y >= 44 || placed.x >= 190).toBe(true);
   });
 
   test("annotated PNG keeps the capture size and burns in red box edges", async () => {

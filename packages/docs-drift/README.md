@@ -2,7 +2,7 @@
 
 A pull request renames `--out-dir` to `--output`, and `README.md:14` still shows `quarry build --out-dir public`. Another PR renames the save button on a settings page, and the screenshot in `docs/settings.md` still shows the old label. The PR diff shows the code change and leaves out the docs it made wrong. `docs-drift` reads the PR diff, checks `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, and Markdown and HTML under `docs/`, and compares the screenshots those docs embed against fresh captures of the same UI.
 
-Plain code does most of the work, and TypeSafe AI's Jev answers the questions plain code can't, each as a probability or a bounding box. The tool never posts model prose into GitHub threads. You get a Markdown checklist built from fixed templates, a JSON report, check annotations on the diff, and annotated screenshots.
+Plain code does most of the work, and TypeSafe AI's Jev answers the questions plain code can't, each as a probability or a bounding box. The tool never posts model prose into GitHub threads. You get a check run summary built from fixed templates, a JSON report, check annotations on the diff, annotated screenshots, and focus cards that zoom in on what changed.
 
 ## Try it offline
 
@@ -97,11 +97,77 @@ Checked-in generated HTML, such as an API reference, could flood a run with thou
 The GitHub Action runs in two stages, so code from a pull request never runs in a job that has the TypeSafe key.
 
 1. `.github/workflows/docs-drift.yml` runs on `pull_request` when a non-draft PR opens, gets new commits, reopens, or leaves draft. It has a read-only token and no secrets. It runs `check --deterministic-only`, writes the checklist to the job summary, prints annotations, and uploads the JSON report and any fresh screenshot captures.
-2. `.github/workflows/docs-drift-jev.yml` runs on `workflow_run` after stage 1 succeeds. GitHub always runs this workflow from the default branch, so a PR can't change the code that runs with the key. A `prepare` job with no secrets bundles the PR files as data, a `jev` job runs the Jev checks on that bundle, and a `publish` job posts a `docs-drift / jev` check run on the PR head with the checklist and annotations. The check run concludes `neutral` when anything needs a look and `success` otherwise.
+2. `.github/workflows/docs-drift-jev.yml` runs on `workflow_run` after stage 1 succeeds. GitHub always runs this workflow from the default branch, so a PR can't change the code that runs with the key. A `prepare` job with no secrets bundles the PR files as data, a `jev` job runs the Jev checks on that bundle, and a `publish` job posts a `docs-drift / jev` check run on the PR head with the summary, screenshots, and annotations. The check run concludes `neutral` when anything needs a look and `success` otherwise.
 
 To set it up, create an environment named `docs-drift-jev`, limit its deployment branches to the default branch, and save `TYPESAFE_API_KEY` as a secret of that environment. Delete any repository-level copy, because a branch can edit stage 1 and read repository secrets there. A low-limit key caps what a leak could cost. Without the key, stage 2 logs a notice and stops, and stage 1 still catches stale flags, env vars, and broken links and images.
 
 Screenshot checks need a step in stage 1 that writes captures to `$RUNNER_TEMP/docs-drift-input/captures` at the same repo-relative paths the docs embed. [How it works](docs/how-it-works.md#github-action) covers how stage 2 treats PR data as untrusted and the `--fail-on` options.
+
+## What the pull request shows
+
+The `docs-drift / jev` check run, both job summaries, and the opt-in comment share one fixed template. It fills in counts, paths, pixel-diff numbers, and Jev scores, and no model writes any of its text.
+
+- A headline, and a GitHub alert that follows the result. Flags and errors get a warning, anything to review gets a note, and a clean run gets a tip.
+- A table of screenshots and a table of docs, each with its band and top score.
+- The deterministic findings as a checklist, each linked to its line at the head commit.
+- Fix steps, such as where to download the fresh captures.
+- One collapsed section per screenshot, up to 10, with a focus card that zooms in on the change and links to the image the docs embed and the fresh capture with the Jev box. Without a focus card, the section embeds those two images instead.
+- The thresholds, model, and cost, with links to the run and the JSON report.
+
+GitHub caps a check run summary at 65,535 characters. docs-drift cuts a longer summary at a line break, closes any open section, and adds a note that links the JSON report.
+
+### Focus cards
+
+A focus card is a PNG that plain code draws from the pixel diff. It crops the stored image and the fresh capture around the changed regions, zooms both to fit, and draws a numbered red box on each region. The caption gives the region count, the share of changed pixels, the zoom, and the crop. When the two images differ in size, the card shows both whole images. Focus cards need two PNGs.
+
+### Where the images live
+
+GitHub strips `data:` images from Markdown, and the Actions token can't upload attachments, so docs-drift hosts the images itself.
+
+- **Public repository.** The `publish` job commits the stored image, the annotated capture, and the focus card of each flagged or uncertain screenshot to a commit with no parent, and points `refs/goodhunch/runs/<run_id>` at it. The ref sits outside branches and tags, so it never shows as a branch and never starts a push workflow. The summary embeds `raw.githubusercontent.com` URLs for that commit, which load for anyone. `publish` leaves out a file over 5 MB and anything past 40 MB in one run. The caller grants `contents: write` for this ref, and only `publish`, which holds no key, uses it.
+- **Private repository.** Raw URLs need a sign-in there, so the images would show as broken. `publish` uploads every focus card stacked in one PNG as an unzipped artifact instead, and the summary links it. A reader has to be signed in with read access to open it, and nothing shows inline.
+- `image_hosting: none` turns both off.
+
+The images on a run ref are copies of screenshots from the pull request, including a fork's. They stay public until the ref is deleted, and GitHub can keep serving a commit by its SHA for a while after its last ref goes.
+
+### Delete old run refs
+
+Save this as `.github/workflows/docs-drift-prune.yml` to delete run refs on a schedule.
+
+```yaml
+name: docs-drift prune
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  prune:
+    permissions:
+      contents: write
+    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+    with:
+      days: "14"
+```
+
+The job lists `refs/goodhunch/runs/` and deletes each ref whose name is digits and whose commit is older than `days`, 14 by default. It touches no other ref, and it needs `contents: write` and nothing else.
+
+### Sticky comment
+
+The comment is off by default. Turn it on with `sticky_comment: true` on the reusable workflow, or with the repository variable `DOCS_DRIFT_STICKY_COMMENT` set to `true` in this repository's own workflow. A separate `comment` job then keeps one comment on the pull request. It finds that comment by a hidden marker, `<!-- goodhunch:docs-drift:v1 pr=<owner>/<repo>#<number> ... -->`, and edits it in place on every run, so a pull request never collects a stack of bot comments. The job holds no key, never checks out the pull request, and gets only `contents: read` and `pull-requests: write`.
+
+With the default token, the comment embeds the same hosted images as the check run, and in a private repository it links the artifact. The optional `attach_token` secret changes that. With it, the job runs `gh pr comment --attach`, which uploads each focus card as a GitHub attachment, so the images show inline in a private repository too. The comment then comes from the token's owner, and the job can do anything that token can do in your repository. Use a fine-grained token limited to this one repository, and leave `attach_token` unset unless you need inline images in a private repository.
+
+### Stage 2 permissions
+
+| Job | Token | Key |
+| --- | --- | --- |
+| `prepare` | `contents: read`, `pull-requests: read`, `actions: read` | No |
+| `jev` | `contents: read` | Yes |
+| `publish` | `contents: write` for run refs, `pull-requests: read`, `checks: write` | No |
+| `comment` | `contents: read`, `pull-requests: write`, and it runs only with the comment on | No |
+
+Stage 1 keeps `contents: read` and writes the same template to its job summary, without images.
 
 ## CLI reference
 
@@ -111,6 +177,8 @@ docs-drift check  --base <git-ref> [--repo <dir>] [options]
 docs-drift replay [--fixtures <dir>] [--stub] [options]
 docs-drift smoke  [--overlays <dir>]
 ```
+
+`render` and `publish-images` build the check run, the summary, and the comment from a finished report without calling Jev. `render --report <report.json>` writes the summary with `--summary` and the check run with `--check-run`. It also takes `--images`, `--image-refs html|attach`, and `--image-fallback-url`. The run context flags `--repo-slug`, `--head-sha`, `--run-id`, `--number`, and `--stage1-run-id` fill in its links. `publish-images --overlays <dir> --repo-slug <owner/repo> --run-id <id> --out <file>` commits the images to the run ref with `gh api` and writes their URLs. `check` takes `--summary` and the same context flags too.
 
 `check` runs live Jev and needs `TYPESAFE_API_KEY`. To check your own branch locally, run `bun packages/docs-drift/src/cli.ts check --repo . --base origin/main`. Without the key it exits and asks you to pick a mode, and it never falls back to fake answers. `--stub` uses the offline heuristics and `--deterministic-only` runs the plain-code checks alone. `replay` accepts `--stub`, `--fixtures`, `--low`, `--high`, `--xray`, `--json`, `--overlays`, and `--png`. `smoke` sends real requests to `api.typesafe.ai` and prints the model, latency, tokens, cost, and request ID for each.
 

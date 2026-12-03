@@ -100,7 +100,7 @@ Every benign fixture scored between 0.06 and 0.12, and every risky fixture score
 
 ## Run it in CI
 
-[`.github/workflows/supply-chain.yml`](../../.github/workflows/supply-chain.yml) runs on `pull_request` and `pull_request_review` for PRs that `dependabot[bot]` or `renovate[bot]` opened. The `analyze` job holds the key and a read-only token. It takes the gate code from the base commit, and never installs or runs anything from the PR. The required `gate` job has no key and checks out nothing. It holds `contents: write` and `pull-requests: write` only because GitHub needs both to turn off auto-merge, and it passes or fails on the result `analyze` reports for the current head. The `analyze` job downloads both tarballs of every bumped npm package with `npm pack --ignore-scripts`, refuses any tarball whose bytes don't match the lockfile integrity, diffs the two trees with `--full-index`, and records the top-level `package.json` blob hash plus blob hashes of verified `.map` and `.d.ts` files in `--evidence`. For pinned GitHub Action bumps, `--verify-actions` checks commit provenance and reachability from the action repository's default branch or a release tag via read-only `gh api`, reconciles the full old-to-new compare diff, and runs the same deterministic rules and atomic Jev questions over every changed file at full severity. The gate lists its findings as check annotations and its Markdown table in the step summary, and uploads the JSON report as the `supply-chain-report` artifact.
+[`.github/workflows/supply-chain.yml`](../../.github/workflows/supply-chain.yml) runs on `pull_request` and `pull_request_review` for PRs that `dependabot[bot]` or `renovate[bot]` opened. The `analyze` job holds the key and a read-only token. It takes the gate code from the base commit, and never installs or runs anything from the PR. The required `gate` job has no key and checks out nothing. It holds `contents: write` and `pull-requests: write` only because GitHub needs both to turn off auto-merge, and it passes or fails on the result `analyze` reports for the current head. The `analyze` job downloads both tarballs of every bumped npm package with `npm pack --ignore-scripts`, refuses any tarball whose bytes don't match the lockfile integrity, diffs the two trees with `--full-index`, and records the top-level `package.json` blob hash plus blob hashes of verified `.map` and `.d.ts` files in `--evidence`. For pinned GitHub Action bumps, `--verify-actions` checks commit provenance and reachability from the action repository's default branch or a release tag via read-only `gh api`, reconciles the full old-to-new compare diff, and runs the same deterministic rules and atomic Jev questions over every changed file at full severity. The gate lists its findings as check annotations and writes a summary to the job summary, then uploads the JSON report as the `supply-chain-report` artifact.
 
 A `human-review` decision clears when a maintainer approves the exact head commit the gate judged. The gate reruns when a review is submitted or dismissed, the check turns green, and the report records the approver in `clearedBy`. A later push, a dismissed approval, or a maintainer's change request turns the check red again. A `block-and-escalate` decision never clears this way, and getting past one takes an admin bypass of the branch ruleset.
 
@@ -111,9 +111,24 @@ A `human-review` decision clears when a maintainer approves the exact head commi
 
 Start in shadow mode, with the check visible but not required, until a live replay on your own dependency history looks right. The approval rules and the full setup are in [How the gate works](docs/how-it-works.md#run-it-in-ci).
 
+### What the pull request shows
+
+The job summary is one fixed template filled with rule IDs, paths, versions, evidence lines, and Jev scores. No model writes any of its text.
+
+- A headline and a GitHub alert that follows the decision. A block gets a caution, a review gets a warning, an approved review gets a note, and a safe bump gets a tip.
+- A signal table with the decision, the deny and review rules that fired, the Jev rubric result, and how much of the change was read as whole files.
+- The files that changed inside each bumped package, with the rules that fired on each.
+- Every finding with its evidence line. A path in this repository links to its line at the head commit, and a path inside a package tarball shows as plain code.
+- Fix steps. A block from the package's contents gets steps to close the pull request, add an ignore rule to `.github/dependabot.yml` or your Renovate config, and rotate credentials when an install script reads them. A block from a workflow change gets steps to pin the action or keep the old permissions. A review names the exact head commit to approve.
+- Collapsed sections with the rubric scores, the hunk ablation, the parsed bumps, and how the gate decides.
+
+Annotations list deny findings first. GitHub shows at most 10 errors and 10 warnings from one step, so the rest collapse into one notice that points at the summary. A finding inside a package tarball has no file in this repository, so its annotation carries the path in its text instead.
+
+Set the repository variable `SUPPLY_CHAIN_STICKY_COMMENT` to `true`, or pass `sticky_comment: true` to the reusable workflow, to also keep one comment on the pull request with the same summary. A separate `comment` job finds the comment by a hidden marker, `<!-- goodhunch:supply-chain:v1 pr=<owner>/<repo>#<number> ... -->`, and edits it in place on every run. That job holds no key, checks out only the trusted tool code, renders only the gate's own report, and gets `contents: read` and `pull-requests: write`. The `gate` job keeps its read-only token. When the comment can't be written, the job logs a warning and the check stays as the gate decided.
+
 ## CLI reference
 
-`bun packages/supply-chain/src/cli.ts <command>` takes `gate`, `replay`, `bumps`, `package-diff`, and `smoke`. `--help` prints every option.
+`bun packages/supply-chain/src/cli.ts <command>` takes `gate`, `replay`, `bumps`, `package-diff`, `smoke`, and `render`. `--help` prints every option.
 
 | Flag | Commands | Effect |
 | --- | --- | --- |
@@ -132,6 +147,9 @@ Start in shadow mode, with the check visible but not required, until a live repl
 | `--xray` / `--xray-on-risk` | gate | Ablate hunks always, or only when Jev raises behavioral risk |
 | `--incomplete <tag>` | gate | Record an input the caller couldn't collect, floors at `human-review` |
 | `--json <path>` | gate, replay | Write the JSON report, print Markdown to stdout |
+| `--summary <path>` | gate | Append the rich summary, `$GITHUB_STEP_SUMMARY` by default |
+| `--repo-slug`, `--run-id`, `--number`, `--server` | gate, render | Run context for the summary's links and marker |
+| `--report <path>` / `--out <path>` | render | Render the rich summary from a saved gate report |
 | `--fixtures <dir>` / `--markdown` | replay | Fixture directory with `manifest.json`, and print Markdown instead of JSON |
 | `--fixtures <dir>` / `--fixture <id>` | smoke | Fixture directory, and the one fixture to send, default `npm-patch-ms` |
 

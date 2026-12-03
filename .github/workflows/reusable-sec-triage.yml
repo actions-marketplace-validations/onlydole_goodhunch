@@ -210,6 +210,8 @@ jobs:
           # The summary quotes the report, so workflow commands are off while it prints.
           stop="$(openssl rand -hex 16)"
           echo "::stop-commands::${stop}"
+          workflow_ref="${GITHUB_WORKFLOW_REF:-}"
+          workflow_ref="${workflow_ref%%@*}"
           code=0
           bun packages/sec-triage/src/cli.ts triage "$REPORT_FILE" \
             --repo "$GITHUB_WORKSPACE/repo" \
@@ -217,7 +219,13 @@ jobs:
             --report-id "$report_id" \
             --format summary \
             --out "$WORK_DIR/triage.json" \
-            --template-out "$WORK_DIR/reply.md" || code=$?
+            --template-out "$WORK_DIR/reply.md" \
+            --summary-out "$WORK_DIR/summary.md" \
+            "--repo-slug=$GITHUB_REPOSITORY" \
+            "--run-id=$GITHUB_RUN_ID" \
+            "--head-sha=$(git -C "$GITHUB_WORKSPACE/repo" rev-parse HEAD 2> /dev/null || true)" \
+            "--workflow-file=${workflow_ref##*/}" \
+            ${ISSUE_NUMBER:+"--number=$ISSUE_NUMBER"} || code=$?
           echo "::${stop}::"
           exit "$code"
 
@@ -257,12 +265,26 @@ jobs:
           set -euo pipefail
           work="${WORK_DIR:-$RUNNER_TEMP/sec-triage}"
           {
-            echo "## sec-triage lane \`$LANE\`"
-            echo
-            if [ -s "$work/reply.md" ]; then
-              cat "$work/reply.md"
+            # The maintainer summary is a fixed template. It goes only here and to the artifact,
+            # never to the issue. The reporter reply, when there is one, is collapsed below it.
+            if [ -s "$work/summary.md" ]; then
+              cat "$work/summary.md"
+              if [ -s "$work/reply.md" ] && [ "$(jq -r '.template.audience // ""' "$work/triage.json" 2> /dev/null)" = reporter ]; then
+                echo
+                echo "<details><summary>Fixed-template reply for the reporter (reply.md)</summary>"
+                echo
+                cat "$work/reply.md"
+                echo
+                echo "</details>"
+              fi
             else
-              echo "Triage did not produce a template. Review this report by hand."
+              echo "## sec-triage lane \`$LANE\`"
+              echo
+              if [ -s "$work/reply.md" ]; then
+                cat "$work/reply.md"
+              else
+                echo "Triage did not produce a template. Review this report by hand."
+              fi
             fi
             # The result quotes the reporter, so the fence is tildes, one longer than the longest
             # run of tildes in the JSON and at least four. Nothing in the report can close it. A
@@ -293,6 +315,7 @@ jobs:
           path: |
             ${{ runner.temp }}/sec-triage/triage.json
             ${{ runner.temp }}/sec-triage/reply.md
+            ${{ runner.temp }}/sec-triage/summary.md
           if-no-files-found: warn
           retention-days: 30
 

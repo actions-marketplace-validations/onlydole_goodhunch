@@ -91,13 +91,25 @@ bun packages/sec-triage/src/cli.ts triage path/to/report.md --repo /path/to/your
 
 ## Run it in CI
 
-`.github/workflows/sec-triage.yml` runs when someone opens an issue with the `security-report` label or adds that label to an issue. Manual dispatch takes either an `issue_number` or a `report_path` to a tracked file. Each run summarizes the template and the JSON result in the job summary when triage wrote them, and uploads whichever of those files exist as a run artifact. When the run targets an issue, the workflow also applies a `sec-triage:<lane>` label. The workflow posts the reporter template as an issue comment only when all of these hold:
+`.github/workflows/sec-triage.yml` runs when someone opens an issue with the `security-report` label or adds that label to an issue. Manual dispatch takes either an `issue_number` or a `report_path` to a tracked file. Each run writes a maintainer summary to the job summary and uploads it with the template and the JSON result as a run artifact. When the run targets an issue, the workflow also applies a `sec-triage:<lane>` label. The workflow posts the reporter template as an issue comment only when all of these hold:
 
 - The triage step succeeded and picked `request-repro-template`.
 - The run targets an issue.
 - The repository variable `SEC_TRIAGE_POST_COMMENT` is `true`.
 
 A `report_path` dispatch has no issue, so it gets no label and no comment.
+
+### The maintainer summary
+
+The summary is a fixed template filled with the lane, the band, reason codes and their fixed sentences, plain-code checks, and Jev scores. No model writes any of its text, and sec-triage never posts it to the issue.
+
+- A headline and a GitHub alert that follows the lane. Fast track gets an important alert, deep review a warning, the reporter lane a note, and a Jev failure a caution.
+- A field table with the report ID, the reported title as plain code, the label applied, the band, the commit it checked, and how many citations and code windows verified.
+- Next steps, with a link to open a private security advisory on a fast track.
+- Each code window Jev read, linked to its lines at the checked commit, with its scores for defining the symbol, showing the claimed code, behaving as claimed, and outside input reaching it.
+- Collapsed sections with the routing reasons, the deterministic checks, any `SECURITY.md` out-of-scope matches, what a person still has to check, and what sec-triage sent to Jev.
+
+In the reporter lane, the fixed reply to the reporter sits collapsed under the summary. The reply reaches the issue only under the conditions above. A job summary is visible to anyone who can see the run, which on a public repository means anyone, so treat the summary as public. It shows the lane, the scores, and the checks, and quotes only the report's title and the cited paths and symbols.
 
 Create an environment named `sec-triage`, limit its deployment branches to the default branch, and save `TYPESAFE_API_KEY` as a secret of that environment. Don't keep a repository-level copy, because any branch that edits a `pull_request` workflow can read repository secrets. If the secret is missing or the triage step fails for any reason, the workflow treats the lane as `escalate-deep-review`, labels the issue when the run targets one, and marks the run failed.
 
@@ -120,6 +132,8 @@ Most projects take security reports through GitHub private vulnerability reporti
 | `--format <f>` | `triage`, `replay` | `json` | `json`, `markdown`, or `summary` |
 | `--out <file>` | `triage`, `replay` | none | Write the JSON result to a file |
 | `--template-out <file>` | `triage` | none | Write the rendered Markdown template to a file |
+| `--summary-out <file>` | `triage` | none | Write the maintainer summary to a file. It is never posted. |
+| `--repo-slug`, `--run-id`, `--number`, `--head-sha`, `--server`, `--workflow-file` | `triage` | none | Run context for the maintainer summary's links and marker |
 | `--project <name>` | `triage` | `this project` | Project name in reporter templates |
 | `--report-id <id>` | `triage`, `smoke` | report file name, or the first fixture | Override the report ID, or pick the `smoke` fixture |
 

@@ -1,21 +1,65 @@
-# Keeps Dependabot away from the test fixtures.
+# Dependabot updates the real manifests and stays away from the test fixtures.
 #
-# The supply-chain fixtures are frozen before and after snapshots of real dependency bumps, some
-# of them known-malicious releases. Their package.json and package-lock.json files are test data.
-# Nothing installs them, and an update would change the bytes the tests and replays compare.
+# The real manifests are the Bun workspace (package.json files and bun.lock), the workflows under
+# .github/workflows, the root action.yml, and the composite actions under actions/. The workspace
+# uses the bun ecosystem, because bun.lock is the only lockfile and an npm update would leave it
+# stale.
 #
-# This entry claims every fixture directory for the npm ecosystem and then ignores every
+# The fixtures under packages/*/fixtures are frozen before and after snapshots of real dependency
+# bumps and workflow changes, some of them known-malicious releases. Their package.json,
+# package-lock.json, and workflow files are test data. Nothing installs or runs them, and an
+# update would change the bytes the tests and replays compare. Each real entry lists the fixtures
+# under exclude-paths, and the last two entries claim every fixture directory and ignore every
 # dependency in it. An ignore rule without versions or update-types applies to version updates
 # and to security updates, so neither kind opens a pull request there. The limit of zero is a
 # second stop for version updates.
 #
-# This file doesn't turn on version updates for the workspace itself. Add entries for `bun` and
-# `github-actions` when that is wanted, and give each of them the same fixture path under
-# `exclude-paths`.
+# packages/core/test/dependabot.test.ts checks these rules.
 
 version: 2
 updates:
+  - package-ecosystem: bun
+    directory: /
+    exclude-paths:
+      - packages/*/fixtures/**
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      bun-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      bun-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /actions/*
+    exclude-paths:
+      - packages/*/fixtures/**
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
+
   - package-ecosystem: npm
+    directories:
+      - /packages/*/fixtures/**
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"
+
+  - package-ecosystem: github-actions
     directories:
       - /packages/*/fixtures/**
     schedule:

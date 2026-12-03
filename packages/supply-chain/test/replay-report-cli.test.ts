@@ -125,7 +125,8 @@ describe("cli", () => {
     const code = await main(["gate", "--stub", "--xray", ...trees("action-tag-unpinned"), "--diff", fixturePath("action-tag-unpinned", "pr.diff"), "--json", json], io);
     expect(code).toBe(2);
     expect(JSON.parse(readFileSync(json, "utf8")).xray.status).toBe("ok");
-    expect(readFileSync(summary, "utf8")).toContain("## Supply-chain gate `block-and-escalate`");
+    expect(readFileSync(summary, "utf8")).toContain("## supply-chain blocked this bump");
+    expect(io.out.join("")).toContain("## Supply-chain gate `block-and-escalate`");
     expect(io.out[0]).toStartWith("::error file=.github/workflows/ci.yml");
   });
 

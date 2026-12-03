@@ -27,7 +27,16 @@
 # can read repository secrets.
 #
 # Results land as a "docs-drift / jev" check run on the PR head, with a template-driven summary
-# and annotations. Nothing is posted as a comment.
+# and annotations. On a public repository, publish also commits the flagged screenshots' PNGs to
+# the hidden ref refs/goodhunch/runs/<run_id> so the check run can show them, which is why it holds
+# contents write. On a private one it links an unzipped focus cards artifact instead. The
+# docs-drift prune workflow deletes old run refs.
+#
+# A sticky PR comment is off by default. Set the repository variable DOCS_DRIFT_STICKY_COMMENT to
+# true to turn it on. The comment job then keeps one comment per PR, found by its hidden marker,
+# and edits it in place. It uses the same fixed template as the check run. With the secret
+# GOODHUNCH_ATTACH_TOKEN set, it posts as that token's user and uploads the focus cards with
+# gh pr comment --attach, which GITHUB_TOKEN can't do.
 
 name: docs-drift jev
 
@@ -341,12 +350,17 @@ jobs:
         working-directory: tool
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          NUMBER: ${{ needs.prepare.outputs.number }}
+          STAGE1_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           bundle="$RUNNER_TEMP/bundle"
           out="$RUNNER_TEMP/docs-drift"
           mkdir -p "$out"
           args=(check --repo "$RUNNER_TEMP/pr" --diff "$bundle/pr.diff" --exclude "$DOCS_DRIFT_EXCLUDE"
-            --json "$out/report.json" --markdown "$out/report.md" --check-run "$out/check-run.json")
+            --json "$out/report.json" --markdown "$out/report.md" --check-run "$out/check-run.json"
+            --summary "$out/summary.md" --images-in-check-run --repo-slug "$GITHUB_REPOSITORY" --head-sha "$HEAD_SHA"
+            --run-id "$GITHUB_RUN_ID" --number "$NUMBER" --stage1-run-id "$STAGE1_RUN_ID")
           if [ -d "$bundle/captures" ]; then
             args+=(--fresh "$bundle/captures" --overlays "$out/overlays" --png)
           fi
@@ -363,7 +377,7 @@ jobs:
           echo "::stop-commands::${stop}"
           bun packages/docs-drift/src/cli.ts "${args[@]}"
           echo "::${stop}::"
-          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload report
         if: always() && steps.key.outputs.present == 'true'
@@ -381,9 +395,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write # commit screenshot PNGs to refs/goodhunch/runs/<run_id>, never to a branch or tag
       pull-requests: read # confirm the PR before publishing
       checks: write # publish the check run on the PR head
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     steps:
       - name: Check out trusted tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -407,11 +423,32 @@ jobs:
           name: docs-drift-jev-report
           path: ${{ runner.temp }}/docs-drift
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install trusted dependencies
+        working-directory: tool
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # Raw URLs on a private repository need a sign-in, so the summary links one unzipped PNG of
+      # every focus card instead.
+      - name: Upload the focus cards for a private repository
+        id: fallback
+        if: github.event.repository.visibility != 'public'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/docs-drift/overlays/docs-drift-focus-cards.png
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
       # The analyzed diff still holds if the same script against the live base tip gives the
       # same bytes. That covers retargets, stacked merges, and base attribute changes alike.
       # The PR and tip are read again right before posting, which leaves only the gap between
       # that read and the POST request.
       - name: Confirm the diff is unchanged and publish
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -420,6 +457,11 @@ jobs:
           BASE_REF: ${{ needs.prepare.outputs.base_ref }}
           ANALYZED: ${{ needs.prepare.outputs.diff_sha256 }}
           ANALYZED_PARITY: ${{ needs.prepare.outputs.parity_sha256 }}
+          RUN_ID: ${{ github.run_id }}
+          STAGE1_RUN_ID: ${{ github.event.workflow_run.id }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          FALLBACK_URL: ${{ steps.fallback.outputs.artifact-url }}
+          STICKY: ${{ vars.DOCS_DRIFT_STICKY_COMMENT == 'true' }}
         run: |
           base_path=$(jq -rn --arg r "$BASE_REF" '$r | split("/") | map(@uri) | join("/")')
           pr_state() { gh api "repos/${REPO}/pulls/${NUMBER}" --jq '"\(.state) \(.draft) \(.head.sha) \(.base.ref)"'; }
@@ -460,6 +502,9 @@ jobs:
             echo "::notice::The asset parity manifest on ${BASE_REF} changed since prepare, so this result isn't published."
             exit 0
           fi
+          # Hosts the screenshots on a public repository and renders the rich check run. Any
+          # problem there falls back to the plain check run the jev job wrote.
+          tool/.github/scripts/docs-drift-rich.sh "$RUNNER_TEMP/docs-drift" "$RUNNER_TEMP/publish"
           if [ "$(pr_state)" != "$want" ] || [ "$(base_tip)" != "$tip" ]; then
             echo "::notice::PR #${NUMBER} or ${BASE_REF} changed while publishing, so this result isn't published."
             exit 0
@@ -471,5 +516,73 @@ jobs:
           # The trusted fields go on the right, so they win over any key of the same name in the
           # report. The report is built from PR content and must not pick the check's name or commit.
           jq --arg sha "$HEAD_SHA" '. + {name: "docs-drift / jev", head_sha: $sha, status: "completed"}' \
-            "$RUNNER_TEMP/docs-drift/check-run.json" > "$RUNNER_TEMP/check-run-payload.json"
-          gh api --method POST "repos/${REPO}/check-runs" --input "$RUNNER_TEMP/check-run-payload.json" --jq .html_url
+            "$RUNNER_TEMP/publish/check-run.json" > "$RUNNER_TEMP/check-run-payload.json"
+          url=$(gh api --method POST "repos/${REPO}/check-runs" --input "$RUNNER_TEMP/check-run-payload.json" --jq .html_url)
+          echo "$url"
+          if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "published=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            echo "Posted the [docs-drift / jev check run](${url}) on \`${HEAD_SHA}\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the comment bodies
+        if: steps.publish.outputs.published == 'true' && vars.DOCS_DRIFT_STICKY_COMMENT == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-drift-comment
+          path: ${{ runner.temp }}/publish/comment
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Off unless DOCS_DRIFT_STICKY_COMMENT is true. Holds no API key and runs no PR code. It edits only
+  # the comment it made, found by its marker and author, and creates one when there is none.
+  comment:
+    name: Update the sticky comment
+    needs: [prepare, publish]
+    if: needs.publish.outputs.published == 'true' && vars.DOCS_DRIFT_STICKY_COMMENT == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # check out the tool in a private repository
+      pull-requests: write # create or edit this tool's one comment on the PR
+    steps:
+      - name: Check out trusted tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tool
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install trusted dependencies
+        working-directory: tool
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Download the comment bodies
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-drift-comment
+          path: ${{ runner.temp }}/comment
+
+      - name: Create or edit the comment
+        working-directory: ${{ runner.temp }}/comment
+        env:
+          # GOODHUNCH_ATTACH_TOKEN is optional. It is a user token that can upload images with
+          # gh pr comment --attach, and the comment then belongs to that user.
+          GH_TOKEN: ${{ secrets.GOODHUNCH_ATTACH_TOKEN || github.token }}
+          ATTACH: ${{ secrets.GOODHUNCH_ATTACH_TOKEN != '' }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ needs.prepare.outputs.number }}
+          CLI: ${{ github.workspace }}/tool/packages/core/src/comment-cli.ts
+        run: |
+          args=(--tool docs-drift --repo "$REPO" --number "$NUMBER")
+          if [ "$ATTACH" = true ]; then
+            args+=(--body-file comment-attach.md --author-from-token)
+            while IFS= read -r entry; do
+              if [ -n "$entry" ]; then args+=(--attach "$entry"); fi
+            done < attach.txt
+          else
+            args+=(--body-file comment.md --author "github-actions[bot]")
+          fi
+          bun "$CLI" "${args[@]}"

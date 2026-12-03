@@ -38,10 +38,21 @@
 # deployment branch policies or required reviewers instead.
 #
 # Results land as a "docs-drift / jev" check run on the PR head, with a template-driven summary
-# and annotations. Nothing is posted as a comment. The check is neutral or green while fail_on
-# is never, which is the shadow mode to start in.
+# and annotations. The check is neutral or green while fail_on is never, which is the shadow mode
+# to start in. On a public repository, publish commits the flagged screenshots' PNGs to the hidden
+# ref refs/goodhunch/runs/<run_id> so the check run can show them, which is why it holds contents
+# write. On a private one it links an unzipped focus cards artifact instead. Set image_hosting to
+# none to skip both. reusable-docs-drift-prune.yml deletes old run refs.
 #
-# The calling job grants actions read, checks write, contents read, and pull-requests read.
+# A sticky PR comment is off by default. Set sticky_comment to true to turn it on. The comment job
+# keeps one comment per PR, found by its hidden marker, and edits it in place with the same fixed
+# template. Pass attach_token, a user token, to upload the focus cards with gh pr comment --attach.
+# The comment then belongs to that user.
+#
+# The calling job grants actions read, checks write, contents write, and pull-requests write.
+# GitHub checks those grants against every job here before the run starts, even jobs that end up
+# skipped. publish uses contents write only for the run ref, and the comment job uses
+# pull-requests write only when sticky_comment is true.
 # Needs github.com and runner 2.334.0 or later for the job.workflow_* properties.
 
 name: reusable docs-drift jev
@@ -106,9 +117,26 @@ on:
         required: false
         type: string
         default: ""
+      sticky_comment:
+        description: Keep one docs-drift comment on the PR, edited in place. Off by default.
+        required: false
+        type: boolean
+        default: false
+      image_hosting:
+        description: >-
+          auto commits screenshot PNGs to refs/goodhunch/runs/<run_id> on a public repository and
+          links an artifact on a private one. none shows no images.
+        required: false
+        type: string
+        default: auto
     secrets:
       TYPESAFE_API_KEY:
         description: TypeSafe API key. Pass it by name. The job reads the value from the environment input, which wins over a repository secret of the same name.
+        required: false
+      attach_token:
+        description: >-
+          Optional user token for the sticky comment. It lets gh pr comment --attach upload the focus
+          cards, and the comment then belongs to that user. It needs write access to pull requests.
         required: false
 
 permissions: {}
@@ -161,6 +189,7 @@ jobs:
           LOW: ${{ inputs.low }}
           HIGH: ${{ inputs.high }}
           FAIL_ON: ${{ inputs.fail_on }}
+          IMAGE_HOSTING: ${{ inputs.image_hosting }}
           EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
           EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
@@ -183,6 +212,10 @@ jobs:
           case "$FAIL_ON" in
             never | error | flag) ;;
             *) fail "fail_on must be never, error, or flag." ;;
+          esac
+          case "$IMAGE_HOSTING" in
+            auto | none) ;;
+            *) fail "image_hosting must be auto or none." ;;
           esac
           case "$DOCS_DRIFT_EXCLUDE" in
             *$'\n'* | *$'\r'* | /* | -* | :* | .. | ../* | */.. | */../*)
@@ -527,13 +560,19 @@ jobs:
           MAX_CANDIDATES: ${{ inputs.max_candidates }}
           LOW: ${{ inputs.low }}
           HIGH: ${{ inputs.high }}
+          FAIL_ON: ${{ inputs.fail_on }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          NUMBER: ${{ needs.prepare.outputs.number }}
+          STAGE1_RUN_ID: ${{ inputs.workflow_run_id }}
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/bundle"
           out="$RUNNER_TEMP/docs-drift"
           mkdir -p "$out"
           args=(check --repo "$RUNNER_TEMP/pr" --diff "$bundle/pr.diff" "--max-candidates=$MAX_CANDIDATES" --fail-on never
-            --json "$out/report.json" --markdown "$out/report.md" --check-run "$out/check-run.json")
+            --json "$out/report.json" --markdown "$out/report.md" --check-run "$out/check-run.json"
+            --summary "$out/summary.md" "--summary-fail-on=$FAIL_ON" --images-in-check-run --repo-slug "$GITHUB_REPOSITORY"
+            --head-sha "$HEAD_SHA" --run-id "$GITHUB_RUN_ID" --number "$NUMBER" --stage1-run-id "$STAGE1_RUN_ID")
           if [ -n "$DOCS_DRIFT_EXCLUDE" ]; then args+=("--exclude=$DOCS_DRIFT_EXCLUDE"); fi
           while IFS= read -r glob; do
             glob="${glob%$'\r'}"
@@ -562,7 +601,7 @@ jobs:
             echo "::error title=docs-drift::The Jev checks exited with status ${code}."
             exit 1
           fi
-          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload report
         if: always() && steps.key.outputs.present == 'true'
@@ -580,9 +619,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write # commit screenshot PNGs to refs/goodhunch/runs/<run_id>, never to a branch or tag
       pull-requests: read # confirm the PR before publishing
       checks: write # publish the check run on the PR head
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     steps:
       # With an empty job.workflow_sha or job.workflow_repository, checkout would fall back to
       # the calling repository at the triggering commit instead of the pinned tool.
@@ -620,11 +661,32 @@ jobs:
           name: docs-drift-jev-report
           path: ${{ runner.temp }}/docs-drift
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install pinned dependencies
+        working-directory: tool
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # Raw URLs on a private repository need a sign-in, so the summary links one unzipped PNG of
+      # every focus card instead.
+      - name: Upload the focus cards for a private repository
+        id: fallback
+        if: github.event.repository.visibility != 'public' && inputs.image_hosting == 'auto'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/docs-drift/overlays/docs-drift-focus-cards.png
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
       # The analyzed diff still holds if the same script against the live base tip gives the
       # same bytes. That covers retargets, stacked merges, and base attribute changes alike.
       # The PR and tip are read again right before posting, which leaves only the gap between
       # that read and the POST request.
       - name: Confirm the diff is unchanged and publish
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -634,6 +696,12 @@ jobs:
           ANALYZED: ${{ needs.prepare.outputs.diff_sha256 }}
           ANALYZED_PARITY: ${{ needs.prepare.outputs.parity_sha256 }}
           FAIL_ON: ${{ inputs.fail_on }}
+          RUN_ID: ${{ github.run_id }}
+          STAGE1_RUN_ID: ${{ inputs.workflow_run_id }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          IMAGE_HOSTING: ${{ inputs.image_hosting }}
+          FALLBACK_URL: ${{ steps.fallback.outputs.artifact-url }}
+          STICKY: ${{ inputs.sticky_comment }}
         run: |
           set -euo pipefail
           skip() {
@@ -674,6 +742,9 @@ jobs:
           if [ "$parity_now" != "$ANALYZED_PARITY" ]; then
             skip "The asset_parity manifest on ${BASE_REF} changed since prepare, so this result isn't published."
           fi
+          # Hosts the screenshots on a public repository and renders the rich check run. Any
+          # problem there falls back to the plain check run the jev job wrote.
+          tool/.github/scripts/docs-drift-rich.sh "$RUNNER_TEMP/docs-drift" "$RUNNER_TEMP/publish"
           if [ "$(pr_state)" != "$want" ] || [ "$(base_tip)" != "$tip" ]; then
             skip "PR #${NUMBER} or ${BASE_REF} changed while publishing, so this result isn't published."
           fi
@@ -693,5 +764,74 @@ jobs:
           # report. The report is built from PR content and must not pick the check's name or commit.
           jq --arg sha "$HEAD_SHA" --argjson failing "$failing" \
             '. + {name: "docs-drift / jev", head_sha: $sha, status: "completed"} + (if $failing then {conclusion: "failure"} else {} end)' \
-            "$RUNNER_TEMP/docs-drift/check-run.json" > "$RUNNER_TEMP/check-run-payload.json"
-          gh api --method POST "repos/${REPO}/check-runs" --input "$RUNNER_TEMP/check-run-payload.json" --jq .html_url
+            "$RUNNER_TEMP/publish/check-run.json" > "$RUNNER_TEMP/check-run-payload.json"
+          url=$(gh api --method POST "repos/${REPO}/check-runs" --input "$RUNNER_TEMP/check-run-payload.json" --jq .html_url)
+          echo "$url"
+          if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "published=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            echo "Posted the [docs-drift / jev check run](${url}) on \`${HEAD_SHA}\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the comment bodies
+        if: steps.publish.outputs.published == 'true' && inputs.sticky_comment
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-drift-comment
+          path: ${{ runner.temp }}/publish/comment
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Off unless sticky_comment is true. Holds no API key and runs no PR code. It edits only the
+  # comment it made, found by its marker and author, and creates one when there is none.
+  comment:
+    name: Update the sticky comment
+    needs: [prepare, publish]
+    if: needs.publish.outputs.published == 'true' && inputs.sticky_comment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # check out the tool in a private repository
+      pull-requests: write # create or edit this tool's one comment on the PR
+    steps:
+      - name: Check out the pinned tool
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install pinned dependencies
+        working-directory: tool
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Download the comment bodies
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-drift-comment
+          path: ${{ runner.temp }}/comment
+
+      - name: Create or edit the comment
+        working-directory: ${{ runner.temp }}/comment
+        env:
+          GH_TOKEN: ${{ secrets.attach_token || github.token }}
+          ATTACH: ${{ secrets.attach_token != '' }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ needs.prepare.outputs.number }}
+          CLI: ${{ github.workspace }}/tool/packages/core/src/comment-cli.ts
+        run: |
+          set -euo pipefail
+          args=(--tool docs-drift --repo "$REPO" --number "$NUMBER")
+          if [ "$ATTACH" = true ]; then
+            args+=(--body-file comment-attach.md --author-from-token)
+            while IFS= read -r entry; do
+              if [ -n "$entry" ]; then args+=(--attach "$entry"); fi
+            done < attach.txt
+          else
+            args+=(--body-file comment.md --author "github-actions[bot]")
+          fi
+          bun "$CLI" "${args[@]}"

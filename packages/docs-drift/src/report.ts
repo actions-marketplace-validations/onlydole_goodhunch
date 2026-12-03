@@ -1,3 +1,4 @@
+import { escapeLogData, fitMarkdown, neutralizeLog } from "@goodhunch/core";
 import type { DeterministicFinding } from "./deterministic.ts";
 import type { DocsDriftReport } from "./pipeline.ts";
 import { SURFACE_CHANGE_LABELS, type TextDriftResult } from "./text-drift.ts";
@@ -236,9 +237,7 @@ export function renderMarkdown(report: DocsDriftReport, options: MarkdownOptions
 }
 
 /** Percent-escapes `%`, CR, and LF, so a value can't end a workflow command line or start a new one. */
-export function escapeData(value: string): string {
-  return value.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-}
+export const escapeData = escapeLogData;
 
 /**
  * The runner reads a legacy `##[command]` anywhere on a line. Writing the first `#` of each `##[` as
@@ -248,14 +247,8 @@ function breakLegacyCommands(text: string): string {
   return text.replace(/#(?=#\[)/g, "%23");
 }
 
-/**
- * Breaks every legacy `##[` and every `::` in text bound for stdout or stderr, so no line reads as a
- * workflow command wherever the marker sits. Line breaks are left alone, so a Markdown report keeps
- * its lines.
- */
-export function neutralizeWorkflowCommands(text: string): string {
-  return breakLegacyCommands(text).replace(/:(?=:)/g, "%3A");
-}
+/** Breaks every legacy `##[` and every `::` in text bound for stdout or stderr. See `neutralizeLog` in core. */
+export const neutralizeWorkflowCommands = neutralizeLog;
 
 function escapeProperty(value: string): string {
   return breakLegacyCommands(escapeData(value).replace(/:/g, "%3A").replace(/,/g, "%2C"));
@@ -330,14 +323,14 @@ export interface CheckRunOutput {
  * the conclusion is `neutral` when anything needs a look or the scan was incomplete, and
  * `success` otherwise. It is never a failure.
  */
-export function renderCheckRun(report: DocsDriftReport, markdown = renderMarkdown(report)): CheckRunOutput {
+export function renderCheckRun(report: DocsDriftReport, markdown = renderMarkdown(report), reportUrl: string | null = null): CheckRunOutput {
   const s = report.summary;
   const all = collectAnnotations(report);
   const kept = all.slice(0, CHECK_RUN_MAX_ANNOTATIONS);
   const overflow = all.length - kept.length;
   const note = overflow > 0 ? `\n${overflow} more annotations are in the JSON report artifact.\n` : "";
-  const cut = `\n\nSummary truncated. See the JSON report.\n${note}`;
-  const summary = markdown.length + note.length > CHECK_RUN_MAX_SUMMARY ? `${markdown.slice(0, CHECK_RUN_MAX_SUMMARY - cut.length)}${cut}` : `${markdown}${note}`;
+  const report_ = reportUrl === null ? "the JSON report" : `the [JSON report](${reportUrl})`;
+  const summary = fitMarkdown(`${markdown}${note}`, CHECK_RUN_MAX_SUMMARY, `Summary truncated. See ${report_}.${note === "" ? "" : ` ${overflow} more annotations are there too.`}`);
   // A scan that left docs out, or skipped configured parity checks, is incomplete, so it never reads as a pass.
   const skippedDocs = s.skippedDocs ?? 0;
   const incomplete = skippedDocs > 0 || report.assetParity?.status === "skipped";

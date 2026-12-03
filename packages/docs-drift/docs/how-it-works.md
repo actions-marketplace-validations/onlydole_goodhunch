@@ -136,11 +136,12 @@ On Bun, `@typesafe-ai/sdk` 0.7.0 throws `Body already used` on every response, b
 
 The Action runs in two stages, so code from a pull request never runs in a job that has the TypeSafe key.
 
-1. `.github/workflows/docs-drift.yml` runs when a non-draft pull request opens, gets new commits, reopens, or leaves draft, with a read-only token and no secrets. GitHub skips it while a PR has merge conflicts, so neither stage runs until the conflict is resolved. It runs the deterministic checks, writes the checklist to the job summary, prints annotations, and uploads the JSON report. It also uploads any fresh screenshot captures as a `docs-drift-input` artifact.
+1. `.github/workflows/docs-drift.yml` runs when a non-draft pull request opens, gets new commits, reopens, or leaves draft, with a read-only token and no secrets. GitHub skips it while a PR has merge conflicts, so neither stage runs until the conflict is resolved. It runs the deterministic checks, writes the summary to the job summary, prints annotations, and uploads the JSON report. It also uploads any fresh screenshot captures as a `docs-drift-input` artifact.
 2. `.github/workflows/docs-drift-jev.yml` runs on `workflow_run` after stage 1 finishes successfully. GitHub always runs this workflow from the default branch, so a PR can't change the code that runs with the key. It has three jobs on separate runners.
    - `prepare` has no secrets and a read-only token. It finds the open, non-draft PR for the head commit through the GitHub API, then reads the tip of that PR's base branch, because the PR's own base commit can lag behind. When more than one PR shares the head, it skips Jev. For PRs from a branch in this repo, it also skips Jev when the PR isn't the one stage 1 ran for. GitHub doesn't report that link for fork PRs. It checks out the PR head, builds the diff, and bundles the head's regular files with the captures. It never installs, builds, or runs anything from the PR. The checkout sets `allow-unsafe-pr-checkout`, because `actions/checkout` refuses fork code in `workflow_run` otherwise.
    - `jev` holds the key and never runs git against the PR. It unpacks the bundle and runs docs-drift from the default branch. Its token can only read contents. When the bundle has captures, it passes `--fresh`, `--overlays`, and `--png`, and uploads the reports and overlays as the `docs-drift-jev-report` artifact.
-   - `publish` has no secrets. It posts the `docs-drift / jev` check run on the PR head with the checklist and annotations.
+   - `publish` has no secrets. It posts the `docs-drift / jev` check run on the PR head with the summary, screenshots, and annotations. Its token can write contents so it can host the screenshots on a run ref, which [Pull request feedback](#pull-request-feedback) covers.
+   - `comment` has no secrets and runs only when the sticky comment is on. Its token can read contents and write pull request comments.
 
 On `pull_request`, GitHub gives repository secrets to any branch pushed to the repo, and that branch can edit the workflow. With one workflow, everyone with write access could read the key. Keep the key in an environment, because a branch can still edit stage 1 and read repository secrets there. With two, only code merged to the default branch runs with the key. Fork PRs get Jev checks too. If the repo requires approval before fork PR workflows run, stage 2 waits on that approval as well, because it starts only after stage 1.
 
@@ -170,6 +171,29 @@ To check screenshots, add a step to stage 1 that writes captures to `$RUNNER_TEM
 Use `--fail-on error` to fail the job on deterministic errors, or `--fail-on flag` to fail on Jev flags too. The default is `never`. Stage 2 runs only after stage 1 succeeds, so `--fail-on` in stage 1 also skips Jev on a PR that fails. The check run concludes `neutral` when there's anything to review and `success` otherwise.
 
 `--annotations` prints GitHub workflow annotation commands, and GitHub shows at most 10 of each level per step.
+
+## Pull request feedback
+
+The check run, the job summaries, and the comment use one fixed template in `src/summary.ts`. It fills in counts, paths, pixel-diff numbers, and Jev scores. Repository text, such as a doc path or a changed label, goes through the escaping helpers in `@goodhunch/core`, which put it in code spans, break `@mentions` and issue references, and drop any image URL that isn't `https`.
+
+- Stage 1 runs `check --summary` and writes the summary to its job summary, without images.
+- The `jev` job does the same with the Jev results, and notes that the images are in the check run.
+- `publish` runs `.github/scripts/docs-drift-rich.sh` from the default branch. The script starts from the plain check run the `jev` job wrote, so a rendering problem never blocks the check. On a public repository with `image_hosting: auto`, it runs `publish-images`, then `render` builds the rich check run with the hosted image URLs. With the sticky comment on, it also writes the comment bodies.
+- `comment` downloads those bodies and runs `packages/core/src/comment-cli.ts`, which finds this tool's comment by its marker and the author, then creates or edits it.
+
+### Hosting images on a run ref
+
+`writeVisualArtifacts` writes, for each changed screenshot, a copy of the stored image, the annotated capture, a focus card, and a `manifest.json` that lists them by file name. `publish-images` reads that manifest and picks up to 10 screenshots, flagged ones first, then uncertain ones, then any that failed open. It sends each PNG to the git data API as a blob, builds one tree, makes a commit with no parent, and creates `refs/goodhunch/runs/<run_id>`. A rerun of the same run moves that ref to its new commit. A file over 5 MB, or one that would push the run past 40 MB, stays off the ref. The summary embeds `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<file>`, which loads anonymously only in a public repository.
+
+On a private repository, `publish` skips the ref and uploads `docs-drift-focus-cards.png`, all focus cards stacked in one image, with `actions/upload-artifact` and `archive: false`. The summary links that artifact. Opening it takes a sign-in with read access.
+
+`reusable-docs-drift-prune.yml` lists `refs/goodhunch/runs/`, checks that each name is digits and each target is a full SHA, reads each commit's date, and deletes the refs older than `days`. Its job gets only `contents: write`.
+
+### Sticky comment
+
+The marker is the first line of the comment, `<!-- goodhunch:docs-drift:v1 pr=<owner>/<repo>#<number> head=<sha> ... -->`. The comment tool lists the pull request's comments, keeps the ones from the expected author whose first line starts with that marker's `pr=` prefix, and edits the oldest. It skips the edit when the body hasn't changed, and a new body is fitted to 65,535 characters the same way the check run is.
+
+With `attach_token`, the body refers to each focus card by file name, and `gh pr comment --attach` uploads the files and rewrites those references to attachment URLs. The marker then records a digest of the attached files. When a later run attaches the same files, the tool reuses the existing attachment URLs and edits in place. When the files change, it posts a new comment with the new attachments and deletes its old one, so the pull request still has one.
 
 ## Library use
 
