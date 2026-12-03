@@ -27,8 +27,19 @@ function isLineTerminator(ch: string | undefined): boolean {
   return ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029";
 }
 
+/**
+ * The case folding of a non-Unicode `/i` regex, which the glob matcher used before it ran as a state
+ * set. A code unit folds to its uppercase only when that is one code unit, and a non-ASCII one never
+ * folds to ASCII, so dotless ı, dotted İ, and the Kelvin sign stay distinct from i and k.
+ */
+function canonicalize(ch: string): string {
+  const upper = ch.toUpperCase();
+  if (upper.length !== 1) return ch;
+  return ch.charCodeAt(0) >= 128 && upper.charCodeAt(0) < 128 ? ch : upper;
+}
+
 function sameCaseless(a: string, b: string): boolean {
-  return a === b || a.toLowerCase() === b.toLowerCase() || a.toUpperCase() === b.toUpperCase();
+  return a === b || canonicalize(a) === canonicalize(b);
 }
 
 /**

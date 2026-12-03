@@ -155,6 +155,29 @@ describe("the forward scans keep the old results", () => {
     expect(matchDocGlob("docs/a.md", "  ")).toBe(false);
   });
 
+  test("doc globs fold case the way the old /i regex did, with no Unicode folding", () => {
+    expect(matchDocGlob("site/guide.md", "site/guide.md")).toBe(true);
+    expect(matchDocGlob("SITE/GUIDE.MD", "site/guide.md")).toBe(true);
+    // Dotless ı, dotted İ, and the Kelvin sign fold to ASCII under Unicode rules, but not under the
+    // non-Unicode /i regex the glob matcher used before.
+    expect(matchDocGlob("site/gu\u0131de.md", "site/guide.md")).toBe(false);
+    expect(matchDocGlob("site/guide.md", "site/gu\u0131de.md")).toBe(false);
+    expect(matchDocGlob("site/gu\u0130de.md", "site/guide.md")).toBe(false);
+    expect(matchDocGlob("site/gu\u0130de.md", "site/guIde.md")).toBe(false);
+    expect(matchDocGlob("\u212a.md", "k.md")).toBe(false);
+    expect(matchDocGlob("k.md", "\u212a.md")).toBe(false);
+    expect(matchDocGlob("\u212a.md", "\u212a.md")).toBe(true);
+    // Every UTF-16 code unit against letters with special case mappings, with the old regex as the oracle.
+    for (const p of ["i", "I", "k", "K", "s", "S", "\u0131", "\u0130", "\u212a", "\u017f", "\u00df", "\u00b5", "\u039c", "\u01c5", "\u1e9e"]) {
+      const old = new RegExp(`^${p}$`, "i");
+      for (let c = 0; c < 0x10000; c++) {
+        const ch = String.fromCharCode(c);
+        if (ch === "/" || ch === "*" || ch === "?" || ch === "." || ch === " ") continue;
+        if (matchDocGlob(ch, p) !== old.test(ch)) throw new Error(`U+${c.toString(16)} against ${JSON.stringify(p)} differs from the old matcher`);
+      }
+    }
+  });
+
   test("a windowed section keeps the same lines", () => {
     const lines = ["# Heading", ...Array.from({ length: 400 }, (_, i) => `line ${i} ${"x".repeat(i % 37)}`)];
     const section = { id: "d#h", heading: "Heading", headingPath: ["Heading"], startLine: 10, endLine: 410, text: lines.join("\n") };
