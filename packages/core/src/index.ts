@@ -25,3 +25,5 @@ export * from "./helpers.ts";
 export * from "./routing.ts";
 export * from "./shadow.ts";
 export * from "./xray.ts";
+export * from "./gfm.ts";
+export * from "./sticky-comment.ts";

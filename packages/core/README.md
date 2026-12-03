@@ -2,7 +2,7 @@
 
 `@goodhunch/core` holds the pieces every tool in this repository shares. It wraps `@typesafe-ai/sdk` in a runner that returns errors as values, routes probabilities into three bands, scores a labeled replay, and finds which chunk of an input moved an answer.
 
-The package has no CLI. `@goodhunch/docs-drift`, `@goodhunch/sec-triage`, and `@goodhunch/supply-chain` import it from the workspace, and it isn't published to npm.
+The package has one small CLI, `src/comment-cli.ts`, for the opt-in sticky comment. `@goodhunch/docs-drift`, `@goodhunch/sec-triage`, and `@goodhunch/supply-chain` import it from the workspace, and it isn't published to npm.
 
 ## What it exports
 
@@ -20,6 +20,12 @@ The package has no CLI. `@goodhunch/docs-drift`, `@goodhunch/sec-triage`, and `@
 | `validateThresholds` | Throws a `RangeError` unless `0 <= low <= high <= 1`. Call it before any model work so bad thresholds fail fast. |
 | `withDeadline` | Runs work with an abort signal and resolves to a fallback value when the work throws, rejects, or outlasts the deadline, even while the SDK's own retries are still running. |
 | `isRecord`, `asRecord`, `pct` | Small helpers the tools share for reading untyped JSON and printing ratios as percentages. |
+| `code`, `tcode`, `text`, `htmlCode`, `escapeHtml` | Escape repo-controlled strings for GitHub Markdown. They handle table pipes, backticks, HTML, `@` mentions, `#` issue refs, commit SHAs, and autolinks. |
+| `table`, `alert`, `details`, `img`, `footer`, `marker` | Fixed template blocks. `img` refuses anything but an https URL, so a `data:` URI never reaches GitHub. `marker` writes the hidden first line that names a surface. |
+| `blobUrl`, `fileRef`, `runUrl`, `safeUrl` | Build `blob/<head_sha>/path#Lnn` deep links and run links, and drop any URL that isn't https. |
+| `fitMarkdown` | Cuts Markdown at a line break to fit GitHub's 65,535 character limit, closes open fences and `<details>`, and appends a note with a link to the full report. |
+| `neutralizeLog`, `escapeLogData` | Break `::` and `##[` and escape line breaks in text that reaches a workflow log. |
+| `upsertStickyComment` | Finds the tool's own comment on a pull request by its hidden marker and author, then edits it in place or creates it. It never touches another comment, and it refuses `sec-triage`. |
 
 The package also re-exports `noul`, `choice`, `score`, `box`, `image`, `withAssets`, and `TypeSafeClient` from the SDK, so a tool needs one import.
 
@@ -57,6 +63,20 @@ console.log((await gate(stub, '+ "postinstall": "curl example.test | sh"')).band
 // Live. Reads TYPESAFE_API_KEY from the environment and throws here when it's missing.
 console.log((await gate(createLiveJevRunner(), "+ bump lodash")).band);
 ```
+
+## Sticky comment
+
+The sticky comment is off by default. When a workflow turns it on, it runs this command in a job that holds no API key.
+
+```sh
+bun packages/core/src/comment-cli.ts --tool supply-chain --repo owner/name --number 12 --body-file comment.md
+```
+
+The body has to start with the tool's marker, such as `<!-- goodhunch:supply-chain:v1 pr=owner/name#12 head=<sha> -->`. The command lists the pull request's comments through `gh api`, keeps only the ones with that `pr=` marker whose author is `--author` (default `github-actions[bot]`), and edits the oldest one. With no match it creates one. A body that hasn't changed skips the write.
+
+`--attach <file#alt>` switches to attach mode for a user token, read with `--author-from-token`. `gh pr comment --attach` uploads each file and rewrites its `![alt](file)` reference. An edit can't upload, so the command edits in place only while the files match the digest in the marker. When the files change, it posts a new comment and deletes the one it made before.
+
+The tests in `test/sticky-comment.test.ts` drive the command against a fake `gh`.
 
 ## Failure handling
 
