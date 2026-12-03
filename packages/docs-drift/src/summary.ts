@@ -367,7 +367,7 @@ function fixSteps(report: DocsDriftReport, ctx: SummaryContext): string[] {
     steps.push(`Read the text next to each image in ${series(docs.slice(0, 5).map((d) => code(d)))}${docs.length > 5 ? " and the other docs" : ""}, and update any label the new capture no longer shows.`);
   }
   if (report.text.some((r) => r.decision.band === "flag")) {
-    steps.push("Open each flagged doc at the linked line and update it for the change its row names.");
+    steps.push("Open each flagged doc at its linked line and update it for the change in its Top signal column.");
   }
   if (report.summary.deterministicErrors > 0) {
     steps.push("Fix each error under Deterministic findings. Plain code found these, so they are certain and Jev never scored them.");
