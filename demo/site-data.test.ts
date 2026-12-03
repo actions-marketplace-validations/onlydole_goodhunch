@@ -155,12 +155,17 @@ describe("GitHub Pages demo data", () => {
     expect(drawn("cluster-settings")).toEqual(["flag changed_label 0.99"]);
     expect(drawn("overview")).toEqual(["flag layout_shift 1.00"]);
     // changed_label 0.96 shares the truncated_text box, so the overlay draws it once at 0.98.
-    expect(drawn("deploy-form")).toEqual(["flag contrast_regression 0.97", "flag truncated_text 0.98"]);
+    // contrast_regression spans two separate faded text lines, so each gets its own tight box.
+    expect(drawn("deploy-form")).toEqual([
+      "flag contrast_regression 0.97",
+      "flag contrast_regression 0.97",
+      "flag truncated_text 0.98",
+    ]);
     expect(byId["audit-log"]!.boxes).toEqual([]);
     expect(byId["audit-log"]!.identical).toBe(true);
-    // Snapped to the largest pixel-diff region, which runs from x 660 to x 907 of 960.
+    // Snapped to the full renamed action bar (Discard draft + Apply & Reload), from x 642 to x 906 of 960.
     const settings = byId["cluster-settings"]!.boxes[0]!.box;
-    expect(Math.round(settings.left * 960)).toBe(660);
+    expect(Math.round(settings.left * 960)).toBe(642);
     expect(Math.round((settings.left + settings.width) * 960)).toBe(907);
     for (const screen of data.visual.screens) {
       for (const f of screen.boxes) {
@@ -191,8 +196,11 @@ describe("GitHub Pages demo data", () => {
       screenOf(run, "overview").probability = 0.99;
     };
     expect(withLiveRun(drawn, true)).toThrow(/re-rendering the recorded scores and boxes doesn't reproduce docs\/assets\/docs__img__overview\.annotated\.png/);
-    // So does a moved box.
-    const moved = (run: any) => (checkOf(run, "deploy-form", "truncated_text").box.left = 0.8);
+    // So does a moved box that no longer lands on the same region.
+    const moved = (run: any) => {
+      checkOf(run, "deploy-form", "truncated_text").box.left = 0.05;
+      checkOf(run, "deploy-form", "truncated_text").box.right = 0.2;
+    };
     expect(withLiveRun(moved, true)).toThrow(/doesn't reproduce docs\/assets\/docs__img__deploy-form/);
     // And totals that don't add up.
     expect(withLiveRun((run) => (run.cost.inputTokens = 50000), true)).toThrow(/add up to 56350 input tokens/);

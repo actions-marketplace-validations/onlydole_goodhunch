@@ -13,13 +13,26 @@ None of these workflows posts model-generated prose. The workflows write job sum
 
 ## Before you start
 
-Pick the goodhunch commit you want to run and copy its full 40-character SHA.
+Every snippet below pins GoodHunch by a full 40-character commit SHA, with the release version in a comment. Until the first release exists, the snippets show the placeholder `0000000000000000000000000000000000000000`, which GitHub can't resolve, so a copied snippet fails until you swap it. Look up the commit of the release you want to run.
 
 ```sh
-git ls-remote https://github.com/onlydole/goodhunch refs/heads/main
+git ls-remote https://github.com/onlydole/goodhunch 'refs/tags/v1.0.0^{}' refs/tags/v1.0.0
 ```
 
-Replace `<SHA>` in every snippet below with that value. A tag or a branch name can move, and a full SHA can't. The reusable workflows check out the tool from the same commit you pin, so one SHA pins both the workflow and the code that runs next to your key.
+The line that ends in `^{}` is the commit of an annotated tag. A lightweight tag prints one line, and that line is the commit. Replace the placeholder in every snippet with that SHA, and keep the version comment in step with it. A tag or a branch name can move, and a full SHA can't. The reusable workflows check out the tool from the same commit you pin, so one SHA pins both the workflow and the code that runs next to your key.
+
+These are every reference you can pin. The first is the GitHub Marketplace listing, which runs the same secretless docs-drift check as `actions/docs-drift-deterministic`.
+
+```text
+uses: onlydole/goodhunch@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+uses: onlydole/goodhunch/actions/docs-drift-deterministic@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+```
+
+The root action and the sub-path action take the same inputs and set the same outputs, so either line works as the last step of the docs-drift stage 1 workflow below. The reusable workflows aren't on the Marketplace, because GitHub lists only actions. Lockfiles and the organization SHA pinning policy don't cover a reusable workflow call either, so the full SHA in its `uses` line is the only pin it gets.
 
 The reusable workflows read `job.workflow_repository` and `job.workflow_sha`. Those properties exist on github.com with runner 2.334.0 or later, and GitHub Enterprise Server doesn't have them. GitHub-hosted runners work as they are.
 
@@ -43,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: onlydole/goodhunch/actions/docs-drift-deterministic@<SHA>
+      - uses: onlydole/goodhunch/actions/docs-drift-deterministic@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
 ```
 
 The action writes the checklist to the job summary, prints annotations on the diff, and sets two outputs. `has_errors` is `true` when a deterministic check found an error, and `report_path` is the JSON report on the runner. The action's inputs are `repo`, `base`, `exclude`, `doc-globs`, `asset-parity`, `fail-on`, and `bun-version`, and the defaults fit the workflow above. `doc-globs` takes one glob per line, such as `site/**/*.html`, for docs outside `docs/`. `asset-parity` names a manifest of copied doc assets, which the action reads from a trusted base commit so a pull request can't edit or delete its own rules. On `pull_request` and `merge_group` events that commit is the event's base SHA. Other events have no base commit the pull request can't pick, because a pull request can make `HEAD` a merge commit whose `HEAD^1` it owns, so the action doesn't check parity there. When no trusted manifest is found, the report says parity wasn't checked and the check run is neutral. The reusable stage 2 workflow takes the same two settings as `doc_globs` and `asset_parity`.
@@ -65,7 +78,7 @@ jobs:
       checks: write
       contents: write
       pull-requests: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@<SHA>
+    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
     with:
       workflow_run_id: ${{ github.event.workflow_run.id }}
       head_sha: ${{ github.event.workflow_run.head_sha }}
@@ -112,7 +125,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@<SHA>
+    uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 ```
@@ -148,7 +161,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@<SHA>
+    uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 ```

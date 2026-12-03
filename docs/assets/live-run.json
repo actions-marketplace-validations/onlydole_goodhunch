@@ -43,7 +43,7 @@
       ],
       "overlay": {
         "path": "docs/assets/docs__img__cluster-settings.annotated.png",
-        "sha256": "9979b356294a177540512a8026a7cc785a1fd57a3e070c839629ceb468cf2be3"
+        "sha256": "c93b3da05c629b0e54545bb875e2770af936c890941cd3d598e84f1c2bc0eba7"
       },
       "checks": [
         {
@@ -116,7 +116,7 @@
       ],
       "overlay": {
         "path": "docs/assets/docs__img__overview.annotated.png",
-        "sha256": "5a2339fbd88a3df4002a2f8062b37d621dfd0deac722dfb014deed8c3cb4c3ba"
+        "sha256": "08414b414a775ebb9f7451a7f000143728b487ecd6558cfe4b8081f1d123c363"
       },
       "checks": [
         {
@@ -189,7 +189,7 @@
       ],
       "overlay": {
         "path": "docs/assets/docs__img__deploy-form.annotated.png",
-        "sha256": "f552325abd6af76cb65607c5f136a22b10478f6828f79aa5162a1c22fcea9b9f"
+        "sha256": "5a4d4b07236ff4d718d7a5e0ab527ff206d93a213a5b8491632bba4e3417f034"
       },
       "checks": [
         {
