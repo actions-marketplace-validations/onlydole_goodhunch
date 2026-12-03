@@ -231,18 +231,18 @@ describe("stage 2 reports symlinked docs it leaves out of the bundle", () => {
     expect(run.conclusion).toBe("neutral");
   });
 
-  test("a symlink named like a doc or with no extension is a skipped doc, so the check goes neutral", async () => {
-    const links = ["docs", "Docs", "documentation", "site", "./website", ".github", "testdata/docs", "guide.MD", "a/page.htm", "notes.markdown", "site/pages/x.txt"];
+  test("a symlink without a known code, config, or image extension is a skipped doc, so the check goes neutral", async () => {
+    const links = ["docs", "Docs", "documentation", "site", "./website", ".github", "testdata/docs", "guide.MD", "a/page.htm", "notes.markdown", "guides.v2", "docs.d", "notes.txt", "site/pages/x.ts"];
     for (const link of links) {
-      const run = await checkWithSymlinks(`${link}\0`, ["--doc-glob", "site/pages/**/*.txt"]);
+      const run = await checkWithSymlinks(`${link}\0`, ["--doc-glob", "site/pages/**/*.ts"]);
       expect(run.code).toBe(0);
       expect(run.report.deterministic.skippedDocs).toEqual([{ path: link, reason: "symlink" }]);
       expect(run.conclusion).toBe("neutral");
     }
   });
 
-  test("a symlink with a non-doc extension doesn't make the check neutral", async () => {
-    for (const link of ["src/link.ts", "docs/img/logo.png", "bin/tool.sh", "config/app.json"]) {
+  test("a symlink with a known code, config, or image extension doesn't make the check neutral", async () => {
+    for (const link of ["src/link.ts", "docs/img/logo.png", "bin/tool.sh", "config/app.json", "Cargo.LOCK"]) {
       const run = await checkWithSymlinks(`${link}\0`);
       expect(run.code).toBe(0);
       expect(run.report.deterministic.skippedDocs).toEqual([]);

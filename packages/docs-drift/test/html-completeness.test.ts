@@ -50,13 +50,13 @@ describe("skipped docs make an incomplete scan visible", () => {
       writeFileSync(join(dir, "docs/real.html"), "<p>real</p>\n");
       symlinkSync("real.html", join(dir, "docs/alias.html"));
       symlinkSync("../outside.md", join(dir, "docs/away.md"));
-      symlinkSync("real.html", join(dir, "docs/not-a-doc.txt"));
+      symlinkSync("real.html", join(dir, "docs/not-a-doc.json"));
       symlinkSync(".", join(dir, "docs/mirror"));
       const analysis = analyzeDeterministic("", loadRepoSnapshot(dir));
       expect(analysis.skippedDocs).toEqual([
         { path: "docs/alias.html", reason: "symlink" },
         { path: "docs/away.md", reason: "symlink" },
-        // A link with no extension may be a directory of docs. A .txt link isn't a doc.
+        // A link with no extension may be a directory of docs. A .json link can't be one.
         { path: "docs/mirror", reason: "symlink" },
       ]);
     });

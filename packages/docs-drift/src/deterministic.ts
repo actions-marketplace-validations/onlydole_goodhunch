@@ -131,17 +131,24 @@ export interface DeterministicAnalysis {
  */
 export type DocSkipReason = HtmlSkipReason | "unreadable" | "symlink" | "invalid-symlink-entry";
 
+/** Extensions a doc or a directory of docs never uses, so a symlink with one can't hide docs. */
+const NON_DOC_SYMLINK_EXT = new Set([
+  "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json", "jsonc", "yml", "yaml", "toml", "lock",
+  "sh", "bash", "zsh", "ps1", "py", "go", "rs", "rb", "java", "kt", "swift", "c", "h", "cc", "cpp", "hpp", "cs",
+  "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "ico", "css", "scss", "wasm", "so", "dylib", "dll", "exe",
+]);
+
 /**
- * Whether a symlink could stand in for docs. docs-drift never follows a link, so it can't see what
- * one points to. A link named like a doc, matching a doc glob, or with no extension (it could be a
- * directory of docs) is a skipped doc. Other links, such as `src/link.ts` or `img/logo.png`, are not.
+ * Whether a symlink could stand in for docs. docs-drift never follows a link, so it can't tell a
+ * file from a directory. Only a link whose extension is on a short list of code, config, and image
+ * types, such as `src/link.ts` or `img/logo.png`, is left out, unless a doc glob matches it. Any other
+ * link, including `docs`, `guide.md`, or `guides.v2`, is a skipped doc.
  */
 export function symlinkMayHideDocs(path: string, docGlobs?: readonly string[]): boolean {
+  if (isDocPath(path, docGlobs)) return true;
   const base = path.slice(path.lastIndexOf("/") + 1);
   const dot = base.lastIndexOf(".");
-  if (dot <= 0) return true;
-  if (/^(?:mdx?|markdown|html?)$/i.test(base.slice(dot + 1))) return true;
-  return isDocPath(path, docGlobs);
+  return dot <= 0 || !NON_DOC_SYMLINK_EXT.has(base.slice(dot + 1).toLowerCase());
 }
 
 /** A symlink path from a `--symlinks` list that can't be a repo path, because it is absolute or has a `..` segment. */
