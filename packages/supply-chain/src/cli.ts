@@ -11,6 +11,8 @@ import type { PackageEvidence } from "./deterministic.ts";
 import { DEFAULT_GATE_CONFIG, runGate, type GateConfig } from "./gate.ts";
 import { buildPackageDiffDetailed, IntegrityError } from "./package-diff.ts";
 import { renderAnnotations, renderMarkdownSummary } from "./report.ts";
+import { renderRichSummary, type SummaryContext } from "./summary.ts";
+import type { GateReport } from "./gate.ts";
 import { DEFAULT_FIXTURE_DIR, loadFixtures, renderReplayMarkdown, runReplay } from "./replay.ts";
 import { createHeuristicStubRunner } from "./stub.ts";
 
@@ -28,6 +30,7 @@ Commands
            Exits 3 when either tarball fails integrity verification. --evidence <path> appends a
            JSON record of the verified pair for the gate's --evidence
   smoke    Call the live Jev API once on a fixture and print real latency and token usage
+  render   Render the rich summary from a saved gate report, for the job summary or the sticky comment
 
 Shared options
   --stub              Use the offline heuristic stub runner (never presented as Jev output)
@@ -55,7 +58,7 @@ gate options
   --xray-on-risk      Run the ablation only when Jev raises behavioral risk (uncertain or flag)
   --incomplete <tag>  Record an input the caller could not collect, repeatable, floors at human-review
   --json <path>       Write the JSON report to a file (stdout prints the Markdown summary instead)
-  --summary <path>    Append the Markdown summary (defaults to $GITHUB_STEP_SUMMARY when set)
+  --summary <path>    Append the rich Markdown summary (defaults to $GITHUB_STEP_SUMMARY when set)
   --annotations       Print GitHub workflow annotations (defaults on when GITHUB_ACTIONS=true)
   --evidence <path>   JSON lines from package-diff --evidence. Each lockfile bump then needs a
                       record with matching versions and integrity
@@ -65,6 +68,13 @@ gate options
   --maintainer <login>  A login that counts as a maintainer besides the repository owner, repeatable
   --reviewer-permissions <path>  JSON map of reviewer login to repository permission. Reviewers
                       with admin, maintain, or write count as maintainers
+
+Summary context (gate and render), for deep links and the run footer
+  --repo-slug <owner/repo>  --run-id <id>  --number <pr>  --server <url>  --head-sha <sha>
+
+render options
+  --report <path>     A gate report written by gate --json
+  --out <path>        Write the rich summary here instead of stdout
 
 replay options
   --fixtures <dir>    Fixture directory with manifest.json (default bundled fixtures)
@@ -271,6 +281,7 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
       maintainer: { type: "string", multiple: true },
       "reviewer-permissions": { type: "string" },
       evidence: { type: "string" },
+      ...CONTEXT_OPTIONS,
     },
     strict: true,
   });
@@ -323,7 +334,7 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
   const markdown = renderMarkdownSummary(report);
   const json = `${JSON.stringify(report, null, 2)}\n`;
   const summaryPath = values.summary ?? io.env.GITHUB_STEP_SUMMARY;
-  if (summaryPath) appendFileSync(summaryPath, `${markdown}\n`);
+  if (summaryPath) appendFileSync(summaryPath, `${renderRichSummary(report, summaryContext(values))}\n`);
   if (values.annotations ?? io.env.GITHUB_ACTIONS === "true") {
     for (const line of renderAnnotations(report)) io.stdout(`${line}\n`);
   }
@@ -334,6 +345,71 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
     io.stdout(json);
   }
   return report.exitCode;
+}
+
+const CONTEXT_OPTIONS = {
+  "repo-slug": { type: "string" },
+  "run-id": { type: "string" },
+  number: { type: "string" },
+  server: { type: "string" },
+} as const;
+
+function summaryContext(values: Record<string, unknown>): SummaryContext {
+  const str = (k: string) => (typeof values[k] === "string" && values[k] !== "" ? (values[k] as string) : undefined);
+  const number = str("number");
+  if (number !== undefined && !/^[1-9][0-9]{0,9}$/.test(number)) throw new UsageError("--number must be a pull request number");
+  const ctx: { -readonly [K in keyof SummaryContext]?: SummaryContext[K] } = {};
+  const repo = str("repo-slug");
+  const runId = str("run-id");
+  const server = str("server");
+  const headSha = str("head-sha");
+  if (repo !== undefined) ctx.repo = repo;
+  if (runId !== undefined) ctx.runId = runId;
+  if (server !== undefined) ctx.server = server;
+  if (headSha !== undefined) ctx.headSha = headSha;
+  if (number !== undefined) ctx.number = Number(number);
+  return ctx;
+}
+
+function readGateReport(path: string): GateReport {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (err) {
+    throw new UsageError(`--report must be a readable JSON gate report (${err instanceof Error ? err.message : String(err)})`);
+  }
+  const r = parsed as Partial<GateReport> | null;
+  const ok =
+    typeof r === "object" &&
+    r !== null &&
+    r.tool === "@goodhunch/supply-chain" &&
+    r.schemaVersion === 1 &&
+    (r.decision === "auto-merge-safe" || r.decision === "human-review" || r.decision === "block-and-escalate") &&
+    Array.isArray(r.reasons) &&
+    typeof r.deterministic === "object" &&
+    r.deterministic !== null &&
+    Array.isArray(r.deterministic.findings) &&
+    Array.isArray(r.deterministic.files) &&
+    Array.isArray(r.deterministic.bumps) &&
+    Array.isArray(r.deterministic.workflowDetails) &&
+    typeof r.jev === "object" &&
+    r.jev !== null &&
+    typeof r.pullRequest === "object";
+  if (!ok) throw new UsageError("--report is not a supply-chain gate report with schemaVersion 1");
+  return r as GateReport;
+}
+
+async function renderCommand(args: string[], io: CliIo): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: { report: { type: "string" }, out: { type: "string" }, "head-sha": { type: "string" }, ...CONTEXT_OPTIONS },
+    strict: true,
+  });
+  if (values.report === undefined) throw new UsageError("render requires --report");
+  const markdown = renderRichSummary(readGateReport(values.report), summaryContext(values));
+  if (values.out !== undefined) writeFileSync(values.out, markdown);
+  else io.stdout(markdown);
+  return 0;
 }
 
 async function replayCommand(args: string[], io: CliIo): Promise<number> {
@@ -484,6 +560,7 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
     if (command === "bumps") return await bumpsCommand(rest, io);
     if (command === "smoke") return await smokeCommand(rest, io);
     if (command === "package-diff") return await packageDiffCommand(rest, io);
+    if (command === "render") return await renderCommand(rest, io);
     throw new UsageError(`unknown command ${command}`);
   } catch (err) {
     if (err instanceof UsageError || (err instanceof TypeError && "code" in err && String(err.code).startsWith("ERR_PARSE_ARGS"))) {

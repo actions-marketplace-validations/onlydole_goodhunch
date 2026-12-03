@@ -26,7 +26,8 @@
 # changes which value wins. An environment secret named TYPESAFE_API_KEY overrides the secret
 # the caller passes, and the passed secret applies only when the environment has none.
 #
-# The calling job grants contents read and pull-requests read.
+# The calling job grants contents read and pull-requests write. The gate job itself keeps
+# pull-requests read. Only the opt-in comment job, which holds no API key, uses write.
 # Needs github.com and runner 2.334.0 or later for the job.workflow_* properties.
 
 name: reusable supply-chain
@@ -69,6 +70,13 @@ on:
         required: false
         type: string
         default: dependabot[bot],renovate[bot]
+      sticky_comment:
+        description: >-
+          Keep one comment on the pull request with the gate's summary, edited in place on every
+          run. Off by default. The comment job holds no API key and only writes that comment.
+        required: false
+        type: boolean
+        default: false
     secrets:
       TYPESAFE_API_KEY:
         description: TypeSafe API key. Pass it by name. Without it the gate fails closed to human-review.
@@ -280,6 +288,7 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           LOW: ${{ inputs.low }}
           HIGH: ${{ inputs.high }}
           TIMEOUT_MS: ${{ inputs.timeout_ms }}
@@ -307,6 +316,9 @@ jobs:
             "--author=$PR_AUTHOR"
             "--head-ref=$HEAD_REF"
             "--base-ref=$BASE_REF"
+            "--repo-slug=$GITHUB_REPOSITORY"
+            "--run-id=$GITHUB_RUN_ID"
+            "--number=$PR_NUMBER"
           )
           if [ -n "$LOW" ]; then args+=("--low=$LOW"); fi
           if [ -n "$HIGH" ]; then args+=("--high=$HIGH"); fi
@@ -352,3 +364,61 @@ jobs:
           path: ${{ runner.temp }}/supply-chain-report.json
           if-no-files-found: warn
           retention-days: 30
+
+  # One comment per pull request, found by a hidden marker and edited in place, with the same
+  # fixed template as the job summary. The gate job keeps its read-only token. This job holds no
+  # API key, never checks out the pull request, and renders only the gate's own report. A comment
+  # failure warns and never changes the check.
+  comment:
+    name: Update the sticky comment
+    needs: gate
+    if: >-
+      always() &&
+      inputs.sticky_comment &&
+      contains(fromJSON('["auto-merge-safe","human-review","block-and-escalate"]'), needs.gate.outputs.decision)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # check out the tool in a private repository
+      pull-requests: write # create or edit this tool's one comment on the PR
+    steps:
+      - name: Check out the pinned tool
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: gate
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install tool dependencies without lifecycle scripts
+        working-directory: gate
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Download gate report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: supply-chain-report
+          path: ${{ runner.temp }}/report
+
+      - name: Create or edit the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CLI: ${{ github.workspace }}/gate/packages/supply-chain/src/cli.ts
+          COMMENT: ${{ github.workspace }}/gate/packages/core/src/comment-cli.ts
+        run: |
+          set -u
+          body="$RUNNER_TEMP/comment.md"
+          if bun "$CLI" render --report "$RUNNER_TEMP/report/supply-chain-report.json" --out "$body" \
+            "--repo-slug=$REPO" "--run-id=$GITHUB_RUN_ID" "--number=$PR_NUMBER" "--head-sha=$HEAD_SHA" &&
+            bun "$COMMENT" --tool supply-chain --repo "$REPO" --number "$PR_NUMBER" --body-file "$body" --author "github-actions[bot]"; then
+            echo "Updated the supply-chain comment on #$PR_NUMBER." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=supply-chain::Couldn't create or edit the sticky comment. The check is unaffected."
+          fi
