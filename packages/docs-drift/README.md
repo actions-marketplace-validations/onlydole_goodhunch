@@ -111,7 +111,7 @@ The `docs-drift / jev` check run, both job summaries, and the opt-in comment sha
 - A table of screenshots and a table of docs, each with its band and top score.
 - The deterministic findings as a checklist, each linked to its line at the head commit.
 - Fix steps, such as where to download the fresh captures.
-- One collapsed section per screenshot, up to 10, with the image the docs embed, the fresh capture with the Jev box, and a focus card.
+- One collapsed section per screenshot, up to 10, with a focus card that zooms in on the change and links to the image the docs embed and the fresh capture with the Jev box. Without a focus card, the section embeds those two images instead.
 - The thresholds, model, and cost, with links to the run and the JSON report.
 
 GitHub caps a check run summary at 65,535 characters. docs-drift cuts a longer summary at a line break, closes any open section, and adds a note that links the JSON report.

@@ -163,11 +163,19 @@ function screenshotDetails(ctx: SummaryContext, r: VisualDriftResult, n: number,
   const images = ctx.images?.[r.imagePath];
   const before = imageTag(ctx, images?.before, `${r.imagePath} as the docs show it`, 420);
   const after = imageTag(ctx, images?.after, `${r.imagePath} captured from this pull request, with the Jev box drawn`, 420);
-  if (before !== null && after !== null) {
+  // The focus card already shows both sides of the change, so the full screenshots are links
+  // instead of a second pair of images. They are embedded only when no focus card exists.
+  const focus = imageTag(ctx, images?.focus, `Zoom on the changed regions of ${r.imagePath}`, 860);
+  if (focus !== null) {
+    body.push(focus, "");
+    if (ctx.imageRefs !== "attach" && images?.before !== undefined && images?.after !== undefined) {
+      const docsToday = link("docs today", images.before);
+      const withBox = link("this pull request with the Jev box drawn", images.after);
+      if (docsToday !== "docs today" && withBox !== "this pull request with the Jev box drawn") body.push(`Full screenshots, ${docsToday} and ${withBox}.`, "");
+    }
+  } else if (before !== null && after !== null) {
     body.push(table(["Docs today", "This pull request, Jev box drawn"], [[before, after]]), "");
   }
-  const focus = imageTag(ctx, images?.focus, `Zoom on the changed regions of ${r.imagePath}`, 860);
-  if (focus !== null) body.push(focus, "");
   if (before === null && after === null && focus === null) {
     if (ctx.imageFallbackUrl !== undefined && link("x", ctx.imageFallbackUrl) !== "x") {
       body.push(`This repository is private, so the images aren't embedded. ${link("Open the focus cards", ctx.imageFallbackUrl)}, which needs a GitHub sign-in with access to this repository.`, "");

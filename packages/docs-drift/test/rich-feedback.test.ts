@@ -153,6 +153,22 @@ describe("rich summary", () => {
     expect(attachAlt("[]()")).toBe("screenshot");
   });
 
+  test("shows the focus card once and links the full screenshots instead of embedding them again", async () => {
+    const { report } = await stubRun("lantern-settings-label");
+    const raw = `https://raw.githubusercontent.com/onlydole/goodhunch/${SHA}`;
+    const both = renderRichSummary(report, {
+      ...CTX,
+      images: { "docs/img/settings.png": { before: `${raw}/a.png`, after: `${raw}/b.png`, focus: `${raw}/f.png` } },
+    });
+    expect(both).toContain(`<img src="${raw}/f.png"`);
+    expect(both).not.toContain(`<img src="${raw}/a.png"`);
+    expect(both).not.toContain("This pull request, Jev box drawn");
+    expect(both).toContain(`Full screenshots, [docs today](${raw}/a.png) and [this pull request with the Jev box drawn](${raw}/b.png).`);
+    const noFocus = renderRichSummary(report, { ...CTX, images: { "docs/img/settings.png": { before: `${raw}/a.png`, after: `${raw}/b.png` } } });
+    expect(noFocus).toContain("This pull request, Jev box drawn");
+    expect(noFocus).not.toContain("Full screenshots,");
+  });
+
   test("escapes repo-controlled paths and fact subjects", async () => {
     const { report } = await stubRun("lantern-settings-label");
     const evil = "docs/@octocat #1 <b>|x|</b>.png";
