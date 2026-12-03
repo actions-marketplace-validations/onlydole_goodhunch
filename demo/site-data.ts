@@ -13,9 +13,13 @@ import { decideBand, JEV_INPUT_USD_PER_MILLION, type DecisionBand } from "../pac
 import {
   analyzeScreenshotPair,
   annotatePng,
+  decodePng,
+  LabelLayout,
   overlayBoxes,
+  toPixelBox,
   VISUAL_CHECK_KEYS,
   VISUAL_CHECK_LABELS,
+  type LabelSide,
   type VisualCheckKey,
   type VisualDriftResult,
 } from "../packages/docs-drift/src/index.ts";
@@ -51,7 +55,7 @@ export const CAPTURE_INPUTS_SHA256: Readonly<Record<string, string>> = {
  * and overlays of one live docs-drift run, and prints this hash. Any edit to a score, band, box,
  * or cost fails the build until someone records a new run and puts its hash here.
  */
-export const LIVE_RUN_SHA256 = "dcd7e36e4ea8caab850b5de8d4f4916a0fc2ec2b892ea4407125a151d0dfb73a";
+export const LIVE_RUN_SHA256 = "0d93025a0f0f91b8f804963e8a3cde38d59b3eb515bf5b3d0590021b1fafdf12";
 
 /** Fails unless every capture input for `screens` is pinned and matches its pinned hash. */
 function checkCaptureInputs(root: string, screens: readonly ScreenSpec[]): void {
@@ -303,6 +307,7 @@ export interface SiteData {
         readonly probability: string;
         readonly band: DecisionBand;
         readonly box: Box;
+        readonly labelSide: LabelSide;
       }[];
     }[];
     readonly liveRun: {
@@ -503,11 +508,17 @@ function buildVisual(root: string, specs: readonly ScreenSpec[], run: LiveRun): 
       if (Buffer.compare(Buffer.from(annotatePng(fresh, result)), Buffer.from(checkedIn)) !== 0) {
         throw new Error(`${spec.id}: re-rendering the recorded scores and boxes doesn't reproduce ${path}`);
       }
-      for (const item of overlayBoxes(result)) {
+      const decodedFresh = decodePng(fresh);
+      const drawn = overlayBoxes(result, { image: decodedFresh });
+      const avoid = drawn.map((item) => toPixelBox(item.box, decodedFresh.width, decodedFresh.height));
+      const layout = new LabelLayout(decodedFresh.width, decodedFresh.height, decodedFresh, avoid);
+      for (const [idx, item] of drawn.entries()) {
         const check = live.checks!.find((c) => item.label === `${VISUAL_CHECK_LABELS[c.key]} p ${c.probability.toFixed(2)}`);
         if (item.kind === "pixel-diff" || check === undefined || check.band !== item.kind) {
           throw new Error(`${spec.id}: the overlay draws ${item.kind} ${item.label}, which no recorded check matches`);
         }
+        const badgeText = `${check.key} ${check.probability.toFixed(2)}`;
+        const placed = layout.place(avoid[idx]!, Math.ceil(badgeText.length * 6.8) + 14, 20);
         boxes.push({
           key: check.key,
           probability: check.probability.toFixed(2),
@@ -518,6 +529,7 @@ function buildVisual(root: string, specs: readonly ScreenSpec[], run: LiveRun): 
             width: round4(item.box.right - item.box.left),
             height: round4(item.box.bottom - item.box.top),
           },
+          labelSide: placed.side,
         });
       }
       overlay = path.replace(/^docs\//, "");

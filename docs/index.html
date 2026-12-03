@@ -370,6 +370,9 @@
     .wipe-top img { max-width: none; height: 100%; object-fit: cover; object-position: left top; }
     .clean-box {
       position: absolute;
+      box-sizing: content-box;
+      padding: 4px;
+      margin: -6px 0 0 -6px;
       border: 2px solid #F87171;
       border-radius: 6px;
       background: rgba(248, 113, 113, 0.08);
@@ -911,26 +914,40 @@ jobs:
       if (W === 0 || H === 0) return;
       const boxes = [...document.querySelectorAll("#w-boxes .clean-box")].map((el) => ({
         el,
+        side: el.dataset.side || "above-left",
         r: { l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight },
       }));
       const hit = (a, b) => a.l < b.l + b.w && b.l < a.l + a.w && a.t < b.t + b.h && b.t < a.t + a.h;
       const placed = [];
-      for (const { el, r } of boxes) {
+      for (const { el, side, r } of boxes) {
         const span = el.querySelector("span");
         const lw = span.offsetWidth;
         const lh = span.offsetHeight;
         const gap = 5;
-        const clampX = (x) => Math.min(Math.max(0, x), Math.max(0, W - lw));
+        const clampX = (x) => Math.min(Math.max(4, x), Math.max(4, W - lw - 4));
+        const clampY = (y) => Math.min(Math.max(4, y), Math.max(4, H - lh - 4));
+        const midY = clampY(Math.round(r.t + (r.h - lh) / 2));
+        const slots = {
+          "above-left": { l: clampX(r.l), t: r.t - gap - lh },
+          "above-right": { l: clampX(r.l + r.w - lw), t: r.t - gap - lh },
+          "below-left": { l: clampX(r.l), t: r.t + r.h + gap },
+          "below-right": { l: clampX(r.l + r.w - lw), t: r.t + r.h + gap },
+          right: { l: r.l + r.w + gap + 2, t: midY },
+          left: { l: r.l - lw - gap - 2, t: midY },
+        };
+        const order = [side, "above-left", "above-right", "below-left", "below-right", "right", "left"];
         let best = null;
         let bestCost = Infinity;
-        for (const t of [r.t - gap - lh, r.t + r.h + gap, r.t + gap]) {
-          for (const l of [clampX(r.l), clampX(r.l + r.w - lw)]) {
-            const c = { l, t, w: lw, h: lh };
-            const cost = (t < 0 || t + lh > H ? 1000 : 0)
-              + 100 * placed.filter((p) => hit(p, c)).length
-              + 10 * boxes.filter((b) => b.el !== el && hit(b.r, c)).length;
-            if (cost < bestCost) { best = c; bestCost = cost; }
-          }
+        for (const [rank, name] of order.entries()) {
+          const s = slots[name];
+          if (!s) continue;
+          const c = { l: s.l, t: s.t, w: lw, h: lh };
+          const oob = c.l < 0 || c.l + c.w > W || c.t < 0 || c.t + c.h > H;
+          const cost = (oob ? 1000 : 0)
+            + 100 * placed.filter((p) => hit(p, c)).length
+            + 50 * boxes.filter((b) => b.el !== el && hit(b.r, c)).length
+            + rank;
+          if (cost < bestCost) { best = c; bestCost = cost; }
         }
         span.style.left = `${best.l - r.l - el.clientLeft}px`;
         span.style.top = `${best.t - r.t - el.clientTop}px`;
@@ -954,7 +971,7 @@ jobs:
       wTop.style.width = `${wRange.value}%`;
       syncWipe();
       document.getElementById("w-boxes").innerHTML = s.boxes.map((f) => `
-        <div class="clean-box ${BAND[f.band]}" style="left:${pct(f.box.left)};top:${pct(f.box.top)};width:${pct(f.box.width)};height:${pct(f.box.height)}">
+        <div class="clean-box ${BAND[f.band]}" data-side="${esc(f.labelSide || "above-left")}" style="left:${pct(f.box.left)};top:${pct(f.box.top)};width:${pct(f.box.width)};height:${pct(f.box.height)}">
           <span>${esc(f.key)} ${esc(f.probability)}</span>
         </div>`).join("");
       placeLabels();

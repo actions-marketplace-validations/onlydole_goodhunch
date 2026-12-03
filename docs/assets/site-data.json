@@ -92,11 +92,12 @@
             "probability": "0.99",
             "band": "flag",
             "box": {
-              "left": 0.6875,
+              "left": 0.6688,
               "top": 0.6083,
-              "width": 0.2573,
+              "width": 0.276,
               "height": 0.0633
-            }
+            },
+            "labelSide": "below-right"
           }
         ]
       },
@@ -137,22 +138,36 @@
             "probability": "0.97",
             "band": "flag",
             "box": {
+              "left": 0.2854,
+              "top": 0.225,
+              "width": 0.151,
+              "height": 0.02
+            },
+            "labelSide": "above-left"
+          },
+          {
+            "key": "contrast_regression",
+            "probability": "0.97",
+            "band": "flag",
+            "box": {
               "left": 0.2635,
               "top": 0.1017,
-              "width": 0.2146,
-              "height": 0.145
-            }
+              "width": 0.2135,
+              "height": 0.02
+            },
+            "labelSide": "right"
           },
           {
             "key": "truncated_text",
             "probability": "0.98",
             "band": "flag",
             "box": {
-              "left": 0.82,
-              "top": 0.48,
-              "width": 0.11,
-              "height": 0.05
-            }
+              "left": 0.8115,
+              "top": 0.4833,
+              "width": 0.1333,
+              "height": 0.06
+            },
+            "labelSide": "below-right"
           }
         ]
       },
@@ -196,8 +211,9 @@
               "left": 0.2625,
               "top": 0.0467,
               "width": 0.7042,
-              "height": 0.1883
-            }
+              "height": 0.18
+            },
+            "labelSide": "above-right"
           }
         ]
       },

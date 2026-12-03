@@ -1,4 +1,5 @@
 import { diffImages, type DiffRegion, type PixelBox } from "./image-diff.ts";
+import { LabelLayout, refineDiffRegions } from "./overlay.ts";
 import { Canvas, decodePng, encodePng, measureText, type RgbaImage } from "./png.ts";
 
 /**
@@ -88,9 +89,10 @@ function blit(canvas: Canvas, src: RgbaImage, crop: PixelBox, scale: number, dx:
  */
 export function renderFocusCard(stored: RgbaImage, fresh: RgbaImage, options: FocusCardOptions): FocusCard | null {
   const diff = options.regions === undefined ? diffImages(stored, fresh) : null;
-  const regions = options.regions ?? diff!.regions;
-  if (regions.length === 0) return null;
+  const rawRegions = options.regions ?? diff!.regions;
+  if (rawRegions.length === 0) return null;
   const sameDimensions = stored.width === fresh.width && stored.height === fresh.height;
+  const regions = sameDimensions ? refineDiffRegions(rawRegions, fresh) : rawRegions;
   const panelWidth = options.panelWidth ?? 640;
   const panelHeight = options.panelHeight ?? 720;
 
@@ -121,18 +123,23 @@ export function renderFocusCard(stored: RgbaImage, fresh: RgbaImage, options: Fo
   canvas.strokeRect(lx - 1, top - 1, lw + 2, lh + 2, FRAME, 1);
   canvas.strokeRect(rx - 1, top - 1, rw + 2, rh + 2, FRAME, 1);
   if (sameDimensions) {
-    regions.forEach((r, n) => {
-      const bx = rx + Math.round((r.pixelBox.x - freshCrop.x) * freshScale);
-      const by = top + Math.round((r.pixelBox.y - freshCrop.y) * freshScale);
+    const drawnBoxes = regions.map((r) => {
+      const bx = Math.round((r.pixelBox.x - freshCrop.x) * freshScale);
+      const by = Math.round((r.pixelBox.y - freshCrop.y) * freshScale);
       const bw = Math.round(r.pixelBox.width * freshScale);
       const bh = Math.round(r.pixelBox.height * freshScale);
-      canvas.strokeRect(bx - 3, by - 3, bw + 6, bh + 6, BOX, 3);
+      return { x: Math.max(0, bx - 3), y: Math.max(0, by - 3), width: bw + 6, height: bh + 6 };
+    });
+    const panelImg = new Canvas(Math.max(1, rw), Math.max(1, rh), "#ffffff");
+    blit(panelImg, fresh, freshCrop, freshScale, 0, 0);
+    const layout = new LabelLayout(panelImg.width, panelImg.height, panelImg, drawnBoxes);
+    drawnBoxes.forEach((box, n) => {
+      canvas.strokeRect(rx + box.x, top + box.y, box.width, box.height, BOX, 3);
       const label = String(n + 1);
       const tagW = measureText(label, 2) + 10;
-      // The number tag sits above the box, or inside its top edge when the box touches the panel top.
-      const tagY = by - 21 >= top ? by - 21 : by;
-      canvas.fillRect(bx - 3, tagY, tagW, 18, BOX);
-      canvas.drawText(bx + 2, tagY + 4, label, "#ffffff", 2);
+      const pos = layout.place(box, tagW, 18);
+      canvas.fillRect(rx + pos.x, top + pos.y, tagW, 18, BOX);
+      canvas.drawText(rx + pos.x + 5, top + pos.y + 4, label, "#ffffff", 2);
     });
   }
   canvas.drawText(GUTTER, height - GUTTER - 8, caption, MUTED, 2);
