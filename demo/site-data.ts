@@ -1,34 +1,30 @@
 #!/usr/bin/env bun
 // Builds docs/assets/site-data.json, the one data file behind every number on the GitHub Pages
 // site. Each value comes from a checked-in file: the eval/scale result JSON, the eval READMEs, the
-// fixtures, the demo captures, or the annotated overlay PNGs in docs/assets. Nothing here calls
-// Jev or the network.
+// fixtures, the demo captures, the recorded live run in docs/assets/live-run.json, or the annotated
+// overlay PNGs that run wrote. Nothing here calls Jev or the network.
 //
 //   bun demo/site-data.ts          rewrite docs/assets/site-data.json
 //   bun demo/site-data.ts --check  exit 1 when the checked-in file is stale
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { JEV_INPUT_USD_PER_MILLION, type BoxCoordinates } from "../packages/core/src/index.ts";
+import { decideBand, JEV_INPUT_USD_PER_MILLION, type DecisionBand } from "../packages/core/src/index.ts";
 import {
   analyzeScreenshotPair,
   annotatePng,
+  overlayBoxes,
   VISUAL_CHECK_KEYS,
+  VISUAL_CHECK_LABELS,
   type VisualCheckKey,
   type VisualDriftResult,
 } from "../packages/docs-drift/src/index.ts";
 import { indexRepo, loadSecurityPolicy, readReportFile, verifyReport } from "../packages/sec-triage/src/index.ts";
 import { EXIT_CODES, type RiskTier } from "../packages/supply-chain/src/index.ts";
+import { LIVE_RUN_PATH, sha256, type LiveRun, type LiveRunScreen } from "./live-run.ts";
 
 export const SITE_DATA_PATH = "docs/assets/site-data.json";
 export const PARITY_MANIFEST_PATH = ".github/docs-drift-asset-parity.json";
-
-export interface RecordedCheck {
-  readonly key: VisualCheckKey;
-  readonly probability: number;
-  /** Indexes into the pixel-diff regions image-diff.ts finds for the screen, largest first. */
-  readonly regions: readonly number[];
-}
 
 export const CAPTURE_SCRIPT = "demo/capture-ui-screenshots.ts";
 
@@ -49,6 +45,13 @@ export const CAPTURE_INPUTS_SHA256: Readonly<Record<string, string>> = {
   "demo/ui-drift/repo/docs/img/audit-log.png": "2f2f08ee54ecb82149ac85f7896425401245c6270d40dc841efbafbec59df1c9",
   "demo/ui-drift/fresh/docs/img/audit-log.png": "2f2f08ee54ecb82149ac85f7896425401245c6270d40dc841efbafbec59df1c9",
 };
+
+/**
+ * The sha256 of docs/assets/live-run.json. demo/live-run.ts writes that file from the JSON report
+ * and overlays of one live docs-drift run, and prints this hash. Any edit to a score, band, box,
+ * or cost fails the build until someone records a new run and puts its hash here.
+ */
+export const LIVE_RUN_SHA256 = "dcd7e36e4ea8caab850b5de8d4f4916a0fc2ec2b892ea4407125a151d0dfb73a";
 
 /** Fails unless every capture input for `screens` is pinned and matches its pinned hash. */
 function checkCaptureInputs(root: string, screens: readonly ScreenSpec[]): void {
@@ -95,14 +98,12 @@ export interface ScreenSpec {
   /** The case id in demo/capture-ui-screenshots.ts that renders this screen. */
   readonly captureCase: string;
   readonly facts: readonly ScreenFact[];
-  /** What the annotated PNG in docs/assets shows. Empty for a screen with no overlay. */
-  readonly recorded: readonly RecordedCheck[];
 }
 
 /**
- * Each `recorded` entry is read off docs/assets/docs__img__<id>.annotated.png. buildSiteData
- * re-renders every overlay from these values with annotatePng, the code that wrote the PNGs, and
- * fails unless the bytes match the checked-in file. A wrong score or box can't pass.
+ * Every score, band, and box for these screens comes from docs/assets/live-run.json. buildSiteData
+ * re-renders each overlay from that file with annotatePng, the code that wrote the PNGs, and fails
+ * unless the bytes match the checked-in PNG and the hash the run recorded for it.
  */
 export const SCREENS: readonly ScreenSpec[] = [
   {
@@ -114,7 +115,6 @@ export const SCREENS: readonly ScreenSpec[] = [
       { kind: "renamed", from: "Reset defaults", to: "Discard draft" },
       { kind: "renamed", from: "Save settings", to: "Apply & Reload" },
     ],
-    recorded: [{ key: "changed_label", probability: 0.99, regions: [0] }],
   },
   {
     id: "deploy-form",
@@ -125,10 +125,6 @@ export const SCREENS: readonly ScreenSpec[] = [
       { kind: "clipped", label: "Start rolling deployment" },
       { kind: "faded", name: "subtitle", selector: 'class="subtitle"', text: "Roll out a verified container digest" },
       { kind: "faded", name: "digest label", selector: "<label", text: "Container image digest" },
-    ],
-    recorded: [
-      { key: "truncated_text", probability: 0.98, regions: [0] },
-      { key: "contrast_regression", probability: 0.96, regions: [1, 2] },
     ],
   },
   {
@@ -141,7 +137,6 @@ export const SCREENS: readonly ScreenSpec[] = [
       { kind: "removed", text: "API Latency", noun: "card", selector: 'class="card"' },
       { kind: "removed", text: "Recent Events", noun: "panel", selector: 'class="panel"' },
     ],
-    recorded: [{ key: "layout_shift", probability: 0.99, regions: [0, 1, 3, 4] }],
   },
   {
     id: "audit-log",
@@ -149,7 +144,6 @@ export const SCREENS: readonly ScreenSpec[] = [
     tab: "Unchanged",
     captureCase: "unchanged-control",
     facts: [{ kind: "unchanged" }],
-    recorded: [],
   },
 ];
 
@@ -299,14 +293,27 @@ export interface SiteData {
       readonly identical: boolean;
       readonly pixelDiffRegions: number;
       readonly overlay: string | null;
-      readonly flagged: readonly { readonly key: VisualCheckKey; readonly probability: string; readonly box: Box }[];
+      /** The screen's band, from its highest-scoring check, or clear when Jev didn't run. */
+      readonly band: DecisionBand;
+      /** Every check the run scored, in `checks` order. Null when the capture was byte-identical. */
+      readonly scores: readonly { readonly key: VisualCheckKey; readonly probability: string; readonly band: DecisionBand }[] | null;
+      /** The boxes the overlay draws, snapped the way the overlay snaps them. */
+      readonly boxes: readonly {
+        readonly key: VisualCheckKey;
+        readonly probability: string;
+        readonly band: DecisionBand;
+        readonly box: Box;
+      }[];
     }[];
     readonly liveRun: {
       readonly source: string;
+      readonly date: string;
       readonly model: string;
       readonly screens: number;
+      readonly scored: number;
+      readonly calls: number;
+      readonly inputTokens: number;
       readonly cost: string;
-      readonly layoutShift: string;
     };
   };
   readonly supplyChain: Readonly<Record<"risky" | "clean", SupplyChainCase>> & {
@@ -385,66 +392,135 @@ function round4(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
-function unionBox(boxes: readonly BoxCoordinates[]): BoxCoordinates {
+/**
+ * Checks that live-run.json is the file demo/live-run.ts recorded and that it agrees with itself.
+ * Each band must follow from its probability and the run's thresholds, each screen's band must be
+ * its top check's, and the per-call usage must add up to the run's totals.
+ */
+function readLiveRun(root: string, pinned: string): LiveRun {
+  const bytes = readBytes(root, LIVE_RUN_PATH);
+  const actual = sha256(bytes);
+  if (actual !== pinned) {
+    throw new Error(
+      `${LIVE_RUN_PATH} is now ${actual}, not the recorded run in LIVE_RUN_SHA256. ` +
+        "Record a real run with bun demo/live-run.ts, then put the hash it prints in LIVE_RUN_SHA256.",
+    );
+  }
+  const run = JSON.parse(new TextDecoder().decode(bytes)) as LiveRun;
+  const fail = (why: string): never => {
+    throw new Error(`${LIVE_RUN_PATH}: ${why}`);
+  };
+  if (run.mode !== "live") fail(`mode is ${run.mode}, not live`);
+  if (run.models.length !== 1) fail(`expected one model, got ${run.models.join(", ")}`);
+  const calls = run.screens.flatMap((s) => s.calls);
+  if (calls.some((c) => !run.models.includes(c.model))) fail("a call names a model the run doesn't list");
+  if (calls.length !== run.cost.calls || run.cost.callsWithUsage !== run.cost.calls) fail(`it lists ${calls.length} calls, and its totals say ${run.cost.calls}`);
+  const tokens = calls.reduce((n, c) => n + c.inputTokens, 0);
+  if (tokens !== run.cost.inputTokens) fail(`its calls add up to ${tokens} input tokens, and its totals say ${run.cost.inputTokens}`);
+  const cost = calls.reduce((n, c) => n + c.costUsd, 0);
+  if (Math.abs(cost - run.cost.costUsd) > 1e-9) fail(`its calls add up to $${cost}, and its totals say $${run.cost.costUsd}`);
+  for (const screen of run.screens) {
+    for (const c of screen.checks ?? []) {
+      const band = decideBand(c.probability, run.thresholds).band;
+      if (c.band !== band) fail(`${screen.imagePath} ${c.key} p ${c.probability} routes to ${band}, not ${c.band}`);
+    }
+    if (screen.checks !== null) {
+      const top = Math.max(...screen.checks.map((c) => c.probability));
+      if (screen.probability !== top || screen.band !== decideBand(top, run.thresholds).band) {
+        fail(`${screen.imagePath} is ${screen.band} p ${screen.probability}, but its top check is p ${top}`);
+      }
+    }
+  }
+  return run;
+}
+
+/** The run's result for one screen, in the shape annotatePng takes. */
+function asDriftResult(screen: LiveRunScreen, deterministic: VisualDriftResult["deterministic"]): VisualDriftResult {
+  const decision = (band: DecisionBand, probability: number) =>
+    ({ band, probability, reason: "recorded live run", escalatedDueToFailure: false }) as VisualDriftResult["decision"];
   return {
-    top: Math.min(...boxes.map((b) => b.top)),
-    left: Math.min(...boxes.map((b) => b.left)),
-    bottom: Math.max(...boxes.map((b) => b.bottom)),
-    right: Math.max(...boxes.map((b) => b.right)),
+    doc: "docs/ui-guide.md",
+    line: 1,
+    imagePath: screen.imagePath,
+    status: "scored",
+    decision: decision(screen.band, screen.probability),
+    probability: screen.probability,
+    deterministic,
+    checks: (screen.checks ?? []).map((c) => ({
+      key: c.key,
+      probability: c.probability,
+      decision: decision(c.band, c.probability),
+      box: c.box,
+      boxConfidence: c.boxConfidence,
+      boxError: null,
+    })),
+    meta: { checks: null, boxes: null },
+    latencyMs: 0,
+    error: null,
   };
 }
 
-function buildVisual(root: string, specs: readonly ScreenSpec[]): SiteData["visual"] {
+function buildVisual(root: string, specs: readonly ScreenSpec[], run: LiveRun): SiteData["visual"] {
+  const expected = specs.map((s) => `docs/img/${s.id}.png`).sort();
+  const recorded = run.screens.map((s) => s.imagePath).sort();
+  if (JSON.stringify(expected) !== JSON.stringify(recorded)) {
+    throw new Error(`${LIVE_RUN_PATH} records ${recorded.join(", ")}, and the demo shows ${expected.join(", ")}`);
+  }
   const screens = specs.map((spec) => {
     const capture = readCaptureCase(root, spec.captureCase);
     for (const fact of spec.facts) checkFact(spec.id, capture, fact);
     const imagePath = `docs/img/${spec.id}.png`;
+    const live = run.screens.find((s) => s.imagePath === imagePath)!;
     const stored = readBytes(root, `demo/ui-drift/repo/${imagePath}`);
     const fresh = readBytes(root, `demo/ui-drift/fresh/${imagePath}`);
     const deterministic = analyzeScreenshotPair({ doc: "docs/ui-guide.md", line: 1, imagePath, stored, fresh });
-    const regions = deterministic.pixelDiff?.regions ?? [];
-    const flagged = spec.recorded.map((check) => {
-      const picked = check.regions.map((i) => {
-        const region = regions[i];
-        if (region === undefined) throw new Error(`${spec.id}: no pixel-diff region ${i}`);
-        return region.box;
-      });
-      return { check, box: unionBox(picked) };
-    });
-
-    let overlay: string | null = null;
-    if (flagged.length > 0) {
-      overlay = `assets/docs__img__${spec.id}.annotated.png`;
-      const result: VisualDriftResult = {
-        doc: "docs/ui-guide.md",
-        line: 1,
-        imagePath,
-        status: "scored",
-        decision: { band: "flag", reason: "recorded overlay" } as VisualDriftResult["decision"],
-        probability: Math.max(...flagged.map((f) => f.check.probability)),
-        deterministic,
-        checks: flagged.map(({ check, box }) => ({
-          key: check.key,
-          probability: check.probability,
-          decision: { band: "flag", reason: "recorded overlay" } as VisualDriftResult["decision"],
-          box,
-          boxConfidence: null,
-          boxError: null,
-        })),
-        meta: { checks: null, boxes: null },
-        latencyMs: 0,
-        error: null,
-      };
-      const rendered = annotatePng(fresh, result);
-      const recorded = readBytes(root, `docs/${overlay}`);
-      if (Buffer.compare(Buffer.from(rendered), Buffer.from(recorded)) !== 0) {
-        throw new Error(`${spec.id}: re-rendering the recorded scores and boxes doesn't reproduce docs/${overlay}`);
-      }
-    } else if (!deterministic.identical) {
-      throw new Error(`${spec.id}: has no recorded overlay but the capture changed`);
+    if (live.storedSha256 !== deterministic.storedSha256 || live.freshSha256 !== deterministic.freshSha256) {
+      throw new Error(`${spec.id}: ${LIVE_RUN_PATH} scored different captures than demo/ui-drift holds`);
+    }
+    if ((live.status === "unchanged") !== deterministic.identical) {
+      throw new Error(`${spec.id}: ${LIVE_RUN_PATH} says ${live.status}, but the captures are ${deterministic.identical ? "identical" : "different"}`);
     }
     if (spec.facts.some((f) => f.kind === "unchanged") !== deterministic.identical) {
       throw new Error(`${spec.id}: the facts say ${deterministic.identical ? "it changed" : "nothing changed"}, but the captures disagree`);
+    }
+    const regions = deterministic.pixelDiff?.regions ?? [];
+
+    let overlay: string | null = null;
+    let scores: SiteData["visual"]["screens"][number]["scores"] = null;
+    const boxes: SiteData["visual"]["screens"][number]["boxes"][number][] = [];
+    if (live.status === "scored") {
+      scores = VISUAL_CHECK_KEYS.map((key) => {
+        const found = (live.checks ?? []).filter((c) => c.key === key);
+        if (found.length !== 1) throw new Error(`${spec.id}: ${LIVE_RUN_PATH} has ${found.length} ${key} scores, not 1`);
+        return { key, probability: found[0]!.probability.toFixed(2), band: found[0]!.band };
+      });
+      if (live.checks!.length !== VISUAL_CHECK_KEYS.length) throw new Error(`${spec.id}: ${LIVE_RUN_PATH} has a check the site doesn't know`);
+      const path = `docs/assets/docs__img__${spec.id}.annotated.png`;
+      if (live.overlay?.path !== path) throw new Error(`${spec.id}: ${LIVE_RUN_PATH} records no overlay at ${path}`);
+      const checkedIn = readBytes(root, path);
+      if (sha256(checkedIn) !== live.overlay.sha256) throw new Error(`${spec.id}: ${path} isn't the overlay the recorded run wrote`);
+      const result = asDriftResult(live, deterministic);
+      if (Buffer.compare(Buffer.from(annotatePng(fresh, result)), Buffer.from(checkedIn)) !== 0) {
+        throw new Error(`${spec.id}: re-rendering the recorded scores and boxes doesn't reproduce ${path}`);
+      }
+      for (const item of overlayBoxes(result)) {
+        const check = live.checks!.find((c) => item.label === `${VISUAL_CHECK_LABELS[c.key]} p ${c.probability.toFixed(2)}`);
+        if (item.kind === "pixel-diff" || check === undefined || check.band !== item.kind) {
+          throw new Error(`${spec.id}: the overlay draws ${item.kind} ${item.label}, which no recorded check matches`);
+        }
+        boxes.push({
+          key: check.key,
+          probability: check.probability.toFixed(2),
+          band: check.band,
+          box: {
+            left: round4(item.box.left),
+            top: round4(item.box.top),
+            width: round4(item.box.right - item.box.left),
+            height: round4(item.box.bottom - item.box.top),
+          },
+        });
+      }
+      overlay = path.replace(/^docs\//, "");
     }
 
     return {
@@ -455,28 +531,27 @@ function buildVisual(root: string, specs: readonly ScreenSpec[]): SiteData["visu
       identical: deterministic.identical,
       pixelDiffRegions: regions.length,
       overlay,
-      flagged: flagged.map(({ check, box }) => ({
-        key: check.key,
-        probability: check.probability.toFixed(2),
-        box: {
-          left: round4(box.left),
-          top: round4(box.top),
-          width: round4(box.right - box.left),
-          height: round4(box.bottom - box.top),
-        },
-      })),
+      band: live.band,
+      scores,
+      boxes,
     };
   });
 
-  const v4 = "eval/v4/README.md";
-  const model = quote(root, v4, /This report records live `(jev-[\d.]+)` verification/)[1]!;
-  const run = quote(root, v4, /\| (\d+) Chrome UI screens \| [^|]+\| n\/a \| \d+ \/ \d+ caught, \d+ \/ \d+ skipped \((\$[\d.]+)\) \|/);
-  const layoutShift = quote(root, v4, /`p = ([\d.]+)` on layout shift/)[1]!;
+  const scored = run.screens.filter((s) => s.status === "scored").length;
   return {
     checks: [...VISUAL_CHECK_KEYS],
-    source: "docs/assets/docs__img__*.annotated.png",
+    source: LIVE_RUN_PATH,
     screens,
-    liveRun: { source: v4, model, screens: Number(run[1]), cost: run[2]!, layoutShift },
+    liveRun: {
+      source: LIVE_RUN_PATH,
+      date: run.date,
+      model: run.models[0]!,
+      screens: run.screens.length,
+      scored,
+      calls: run.cost.calls,
+      inputTokens: run.cost.inputTokens,
+      cost: usd(run.cost.costUsd, 5),
+    },
   };
 }
 
@@ -665,10 +740,13 @@ function buildText(
     "drift.total": String(dd.totalPrs),
     "drift.noFlag": String(noFlag),
     "drift.silent": String(silent),
+    "visual.liveDate": visual.liveRun.date,
     "visual.liveModel": visual.liveRun.model,
-    "visual.liveCost": visual.liveRun.cost,
     "visual.liveScreens": String(visual.liveRun.screens),
-    "visual.liveLayoutShift": visual.liveRun.layoutShift,
+    "visual.liveScored": String(visual.liveRun.scored),
+    "visual.liveCalls": String(visual.liveRun.calls),
+    "visual.liveTokens": visual.liveRun.inputTokens.toLocaleString("en-US"),
+    "visual.liveCost": visual.liveRun.cost,
     "adopt.repos": String(repos.size),
     "adopt.items": String(items),
     "adopt.price": `$${JEV_INPUT_USD_PER_MILLION.toFixed(3)}`,
@@ -692,9 +770,10 @@ function buildText(
   };
 }
 
-export function buildSiteData(root: string, screens: readonly ScreenSpec[] = SCREENS): SiteData {
+/** `liveRunSha256` lets tests reach the checks behind the pin with an edited live-run.json. */
+export function buildSiteData(root: string, screens: readonly ScreenSpec[] = SCREENS, liveRunSha256: string = LIVE_RUN_SHA256): SiteData {
   checkCaptureInputs(root, screens);
-  const visual = buildVisual(root, screens);
+  const visual = buildVisual(root, screens, readLiveRun(root, liveRunSha256));
   const supplyChain = buildSupplyChain(root);
   const secTriage = buildSecTriage(root);
   return {

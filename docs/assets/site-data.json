@@ -18,10 +18,13 @@
     "drift.total": "200",
     "drift.noFlag": "194",
     "drift.silent": "191",
+    "visual.liveDate": "2026-12-02",
     "visual.liveModel": "jev-1.14.0",
-    "visual.liveCost": "$0.00235",
     "visual.liveScreens": "4",
-    "visual.liveLayoutShift": "1.00",
+    "visual.liveScored": "3",
+    "visual.liveCalls": "6",
+    "visual.liveTokens": "56,350",
+    "visual.liveCost": "$0.00237",
     "adopt.repos": "12",
     "adopt.items": "364",
     "adopt.price": "$0.042",
@@ -50,7 +53,7 @@
       "truncated_text",
       "contrast_regression"
     ],
-    "source": "docs/assets/docs__img__*.annotated.png",
+    "source": "docs/assets/live-run.json",
     "screens": [
       {
         "id": "cluster-settings",
@@ -60,10 +63,34 @@
         "identical": false,
         "pixelDiffRegions": 2,
         "overlay": "assets/docs__img__cluster-settings.annotated.png",
-        "flagged": [
+        "band": "flag",
+        "scores": [
+          {
+            "key": "layout_shift",
+            "probability": "0.67",
+            "band": "uncertain"
+          },
           {
             "key": "changed_label",
             "probability": "0.99",
+            "band": "flag"
+          },
+          {
+            "key": "truncated_text",
+            "probability": "0.03",
+            "band": "clear"
+          },
+          {
+            "key": "contrast_regression",
+            "probability": "0.44",
+            "band": "uncertain"
+          }
+        ],
+        "boxes": [
+          {
+            "key": "changed_label",
+            "probability": "0.99",
+            "band": "flag",
             "box": {
               "left": 0.6875,
               "top": 0.6083,
@@ -81,25 +108,50 @@
         "identical": false,
         "pixelDiffRegions": 3,
         "overlay": "assets/docs__img__deploy-form.annotated.png",
-        "flagged": [
+        "band": "flag",
+        "scores": [
+          {
+            "key": "layout_shift",
+            "probability": "0.34",
+            "band": "uncertain"
+          },
+          {
+            "key": "changed_label",
+            "probability": "0.96",
+            "band": "flag"
+          },
           {
             "key": "truncated_text",
             "probability": "0.98",
-            "box": {
-              "left": 0.7396,
-              "top": 0.4833,
-              "width": 0.2052,
-              "height": 0.06
-            }
+            "band": "flag"
           },
           {
             "key": "contrast_regression",
-            "probability": "0.96",
+            "probability": "0.97",
+            "band": "flag"
+          }
+        ],
+        "boxes": [
+          {
+            "key": "contrast_regression",
+            "probability": "0.97",
+            "band": "flag",
             "box": {
               "left": 0.2635,
               "top": 0.1017,
               "width": 0.2146,
               "height": 0.145
+            }
+          },
+          {
+            "key": "truncated_text",
+            "probability": "0.98",
+            "band": "flag",
+            "box": {
+              "left": 0.82,
+              "top": 0.48,
+              "width": 0.11,
+              "height": 0.05
             }
           }
         ]
@@ -112,10 +164,34 @@
         "identical": false,
         "pixelDiffRegions": 8,
         "overlay": "assets/docs__img__overview.annotated.png",
-        "flagged": [
+        "band": "flag",
+        "scores": [
           {
             "key": "layout_shift",
-            "probability": "0.99",
+            "probability": "1.00",
+            "band": "flag"
+          },
+          {
+            "key": "changed_label",
+            "probability": "0.35",
+            "band": "uncertain"
+          },
+          {
+            "key": "truncated_text",
+            "probability": "0.10",
+            "band": "clear"
+          },
+          {
+            "key": "contrast_regression",
+            "probability": "0.35",
+            "band": "uncertain"
+          }
+        ],
+        "boxes": [
+          {
+            "key": "layout_shift",
+            "probability": "1.00",
+            "band": "flag",
             "box": {
               "left": 0.2625,
               "top": 0.0467,
@@ -133,15 +209,20 @@
         "identical": true,
         "pixelDiffRegions": 0,
         "overlay": null,
-        "flagged": []
+        "band": "clear",
+        "scores": null,
+        "boxes": []
       }
     ],
     "liveRun": {
-      "source": "eval/v4/README.md",
+      "source": "docs/assets/live-run.json",
+      "date": "2026-12-02",
       "model": "jev-1.14.0",
       "screens": 4,
-      "cost": "$0.00235",
-      "layoutShift": "1.00"
+      "scored": 3,
+      "calls": 6,
+      "inputTokens": 56350,
+      "cost": "$0.00237"
     }
   },
   "supplyChain": {

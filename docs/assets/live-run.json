@@ -1,0 +1,257 @@
+{
+  "$comment": "Recorded by demo/live-run.ts from the JSON report and overlays of one live docs-drift run. Don't edit it by hand.",
+  "tool": "@goodhunch/docs-drift",
+  "mode": "live",
+  "date": "2026-12-02",
+  "command": "bun packages/docs-drift/src/cli.ts check --repo demo/ui-drift/repo --diff demo/ui-drift/pr.diff --fresh demo/ui-drift/fresh --overlays <dir> --png --json <file> --markdown <file>",
+  "models": [
+    "jev-1.14.0"
+  ],
+  "thresholds": {
+    "low": 0.3,
+    "high": 0.75
+  },
+  "cost": {
+    "calls": 6,
+    "callsWithUsage": 6,
+    "inputTokens": 56350,
+    "costUsd": 0.0023667000000000002
+  },
+  "screens": [
+    {
+      "imagePath": "docs/img/cluster-settings.png",
+      "status": "scored",
+      "band": "flag",
+      "probability": 0.99,
+      "storedSha256": "68e80c7e4840780d2b97120c3f5dc6f001931e766887e66beab996edf9f1bd5d",
+      "freshSha256": "803e9e8b48108fffd806651e69167638181fb13b82cece897ae219ba99a1b6d1",
+      "calls": [
+        {
+          "step": "checks",
+          "model": "jev-1.14.0",
+          "requestId": "req_01a2393ef3a8747a8305d425c309524f",
+          "inputTokens": 16148,
+          "costUsd": 0.000678216
+        },
+        {
+          "step": "boxes",
+          "model": "jev-1.14.0",
+          "requestId": "req_01a2393ef42871af880efdcfd1bba378",
+          "inputTokens": 2293,
+          "costUsd": 0.000096306
+        }
+      ],
+      "overlay": {
+        "path": "docs/assets/docs__img__cluster-settings.annotated.png",
+        "sha256": "9979b356294a177540512a8026a7cc785a1fd57a3e070c839629ceb468cf2be3"
+      },
+      "checks": [
+        {
+          "key": "layout_shift",
+          "probability": 0.67,
+          "band": "uncertain",
+          "box": {
+            "top": 0.6,
+            "bottom": 0.67,
+            "left": 0.69,
+            "right": 0.92
+          },
+          "boxConfidence": 0.45
+        },
+        {
+          "key": "changed_label",
+          "probability": 0.99,
+          "band": "flag",
+          "box": {
+            "top": 0.6,
+            "bottom": 0.67,
+            "left": 0.7,
+            "right": 0.82
+          },
+          "boxConfidence": 0.32
+        },
+        {
+          "key": "truncated_text",
+          "probability": 0.03,
+          "band": "clear",
+          "box": null,
+          "boxConfidence": null
+        },
+        {
+          "key": "contrast_regression",
+          "probability": 0.44,
+          "band": "uncertain",
+          "box": {
+            "top": 0.59,
+            "bottom": 0.66,
+            "left": 0.68,
+            "right": 0.79
+          },
+          "boxConfidence": 0.11
+        }
+      ]
+    },
+    {
+      "imagePath": "docs/img/overview.png",
+      "status": "scored",
+      "band": "flag",
+      "probability": 1,
+      "storedSha256": "a8d313098381c552b59deb27f2896bfcacf889754cbc2bca8b987403fdbbb2c1",
+      "freshSha256": "ca56fe727cb61e874758ca91159699c7bf3082b03ebb90ba4736675f998bf028",
+      "calls": [
+        {
+          "step": "checks",
+          "model": "jev-1.14.0",
+          "requestId": "req_01a2393ef3ac740990e10f2be0c8f0f2",
+          "inputTokens": 16118,
+          "costUsd": 0.000676956
+        },
+        {
+          "step": "boxes",
+          "model": "jev-1.14.0",
+          "requestId": "req_01a2393ef42b720eb315b5db96dabb69",
+          "inputTokens": 3038,
+          "costUsd": 0.000127596
+        }
+      ],
+      "overlay": {
+        "path": "docs/assets/docs__img__overview.annotated.png",
+        "sha256": "5a2339fbd88a3df4002a2f8062b37d621dfd0deac722dfb014deed8c3cb4c3ba"
+      },
+      "checks": [
+        {
+          "key": "layout_shift",
+          "probability": 1,
+          "band": "flag",
+          "box": {
+            "top": 0.11,
+            "bottom": 0.45,
+            "left": 0.24,
+            "right": 0.96
+          },
+          "boxConfidence": 0.17
+        },
+        {
+          "key": "changed_label",
+          "probability": 0.35,
+          "band": "uncertain",
+          "box": {
+            "top": 0.09,
+            "bottom": 0.44,
+            "left": 0.24,
+            "right": 0.96
+          },
+          "boxConfidence": 0.16
+        },
+        {
+          "key": "truncated_text",
+          "probability": 0.1,
+          "band": "clear",
+          "box": null,
+          "boxConfidence": null
+        },
+        {
+          "key": "contrast_regression",
+          "probability": 0.35,
+          "band": "uncertain",
+          "box": {
+            "top": 0.19,
+            "bottom": 0.24,
+            "left": 0.24,
+            "right": 0.96
+          },
+          "boxConfidence": 0.06
+        }
+      ]
+    },
+    {
+      "imagePath": "docs/img/deploy-form.png",
+      "status": "scored",
+      "band": "flag",
+      "probability": 0.98,
+      "storedSha256": "66325a0ed794ea199a43b093a2ede96e13b81cfb4e823ef1293089fb85dda027",
+      "freshSha256": "b5bf084ebd7b99ccdada212f263d270e6c7b737bd1bb23a8621628fc1c2ae13b",
+      "calls": [
+        {
+          "step": "checks",
+          "model": "jev-1.14.0",
+          "requestId": "req_01a2393ef3ab776dab28da0e9cb22ab2",
+          "inputTokens": 16138,
+          "costUsd": 0.000677796
+        },
+        {
+          "step": "boxes",
+          "model": "jev-1.14.0",
+          "requestId": "req_01a2393ef427711ebaec483de457f57d",
+          "inputTokens": 2615,
+          "costUsd": 0.00010983000000000001
+        }
+      ],
+      "overlay": {
+        "path": "docs/assets/docs__img__deploy-form.annotated.png",
+        "sha256": "f552325abd6af76cb65607c5f136a22b10478f6828f79aa5162a1c22fcea9b9f"
+      },
+      "checks": [
+        {
+          "key": "layout_shift",
+          "probability": 0.34,
+          "band": "uncertain",
+          "box": {
+            "top": 0.47,
+            "bottom": 0.54,
+            "left": 0.8,
+            "right": 0.94
+          },
+          "boxConfidence": 0.17
+        },
+        {
+          "key": "changed_label",
+          "probability": 0.96,
+          "band": "flag",
+          "box": {
+            "top": 0.48,
+            "bottom": 0.53,
+            "left": 0.8,
+            "right": 0.93
+          },
+          "boxConfidence": 0.21
+        },
+        {
+          "key": "truncated_text",
+          "probability": 0.98,
+          "band": "flag",
+          "box": {
+            "top": 0.48,
+            "bottom": 0.53,
+            "left": 0.82,
+            "right": 0.93
+          },
+          "boxConfidence": 0.17
+        },
+        {
+          "key": "contrast_regression",
+          "probability": 0.97,
+          "band": "flag",
+          "box": {
+            "top": 0.12,
+            "bottom": 0.22,
+            "left": 0.25,
+            "right": 0.46
+          },
+          "boxConfidence": 0.43
+        }
+      ]
+    },
+    {
+      "imagePath": "docs/img/audit-log.png",
+      "status": "unchanged",
+      "band": "clear",
+      "probability": 0,
+      "storedSha256": "2f2f08ee54ecb82149ac85f7896425401245c6270d40dc841efbafbec59df1c9",
+      "freshSha256": "2f2f08ee54ecb82149ac85f7896425401245c6270d40dc841efbafbec59df1c9",
+      "calls": [],
+      "overlay": null,
+      "checks": null
+    }
+  ]
+}

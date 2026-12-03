@@ -441,6 +441,9 @@
     .sc-val.review { color: var(--review); }
     .sc-val.clear { color: var(--clear); }
     .sc-val.none { font-size: 12px; font-weight: 400; color: var(--muted); }
+    .sc-band { margin-left: 6px; font-size: 11.5px; font-weight: 400; }
+    .clean-box.review { border-color: #F59E0B; border-style: dashed; background: rgba(245, 158, 11, 0.08); }
+    .clean-box.review span { background: #B45309; }
     .demo-note {
       padding: 12px 16px;
       border-top: 1px solid var(--line);
@@ -673,7 +676,7 @@
         </div>
         <div class="score-strip" id="v-scores"><div class="demo-status">Loading the recorded scores. The tabs turn on once they load.</div></div>
         <p class="demo-note" id="v-note">
-          Boxes and scores come from the recorded overlays in <a href="https://github.com/onlydole/goodhunch/tree/main/docs/assets">docs/assets</a>, and each box is the pixel-diff region its overlay snaps to. A check the overlay doesn't draw shows as not recorded. The <a href="https://github.com/onlydole/goodhunch/blob/main/eval/v4/README.md">eval/v4</a> live run of the same <span data-k="visual.liveScreens">4</span> screens on <span data-k="visual.liveModel">jev-1.14.0</span> cost <span data-k="visual.liveCost">$0.00235</span> and scored layout shift at <span data-k="visual.liveLayoutShift">1.00</span>, so it isn't the run these overlays record.
+          Every score, band, and box comes from one live run recorded in <a href="https://github.com/onlydole/goodhunch/blob/main/docs/assets/live-run.json">docs/assets/live-run.json</a> on <span data-k="visual.liveDate">2026-12-02</span>. It checked <span data-k="visual.liveScreens">4</span> screens, sent <span data-k="visual.liveScored">3</span> changed ones to <span data-k="visual.liveModel">jev-1.14.0</span> in <span data-k="visual.liveCalls">6</span> calls, and used <span data-k="visual.liveTokens">56,350</span> input tokens for <span data-k="visual.liveCost">$0.00237</span>. The unchanged screen matched byte for byte and never reached Jev. Boxes are the ones that run's overlay PNG draws, so a flagged check whose box overlaps a higher score shares that box, and checks in the review band get no box when a screen has a flag. The <a href="https://github.com/onlydole/goodhunch/blob/main/eval/v4/README.md">eval/v4</a> report covers a separate live run of these screens.
         </p>
       </div>
     </section>
@@ -887,6 +890,8 @@ jobs:
     };
     const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
     const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ESC[c]);
+    // A check's band as the docs-drift Markdown report names it.
+    const BAND = { flag: "flag", uncertain: "review", clear: "clear" };
     const PILL = { "auto-merge-safe": "clear", "human-review": "review", "block-and-escalate": "flag", "fast-track-maintainer": "clear", "escalate-deep-review": "review" };
     let DATA = null;
 
@@ -948,15 +953,15 @@ jobs:
       wAfter.src = after;
       wTop.style.width = `${wRange.value}%`;
       syncWipe();
-      document.getElementById("w-boxes").innerHTML = s.flagged.map((f) => `
-        <div class="clean-box" style="left:${pct(f.box.left)};top:${pct(f.box.top)};width:${pct(f.box.width)};height:${pct(f.box.height)}">
+      document.getElementById("w-boxes").innerHTML = s.boxes.map((f) => `
+        <div class="clean-box ${BAND[f.band]}" style="left:${pct(f.box.left)};top:${pct(f.box.top)};width:${pct(f.box.width)};height:${pct(f.box.height)}">
           <span>${esc(f.key)} ${esc(f.probability)}</span>
         </div>`).join("");
       placeLabels();
       document.getElementById("v-scores").innerHTML = DATA.visual.checks.map((key) => {
-        const f = s.flagged.find((x) => x.key === key);
-        const value = f ? `<div class="sc-val flag">${esc(f.probability)}</div>`
-          : `<div class="sc-val none">${s.identical ? "skipped, same bytes" : "not recorded"}</div>`;
+        const f = s.scores && s.scores.find((x) => x.key === key);
+        const value = f ? `<div class="sc-val ${BAND[f.band]}">${esc(f.probability)}<span class="sc-band">${BAND[f.band]}</span></div>`
+          : `<div class="sc-val none">skipped, same bytes</div>`;
         return `
         <div class="score-cell">
           <div class="sc-label">${esc(key)}</div>
