@@ -73,16 +73,16 @@ Set `TYPESAFE_API_KEY` and drop `--stub`, or pass `--live` to `supply-chain`, to
 
 ## Use it
 
-GoodHunch ships as one repository with one GitHub Marketplace action, two composite actions, and four reusable workflows. Pin each by a full commit SHA with the version in a comment. The SHA below is a placeholder until the first release exists, and GitHub can't resolve it, so swap in the release commit before you use a line.
+GoodHunch ships as one repository with one GitHub Marketplace action, two composite actions, and four reusable workflows. Pin each by a full commit SHA with the version in a comment.
 
 | What | Runs | Needs the key | `uses` line |
 | --- | --- | --- | --- |
-| GoodHunch docs-drift check, the Marketplace listing | docs-drift stage 1 as a step | No | `onlydole/goodhunch@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
-| docs-drift deterministic, a sub-path action | The same stage 1 check as a step | No | `onlydole/goodhunch/actions/docs-drift-deterministic@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
-| docs-drift stage 2, a reusable workflow | Jev text and screenshot checks as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
-| docs-drift prune, a reusable workflow | Deletes old screenshot run refs as a job | No | `onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
-| sec-triage, a reusable workflow | Security report triage as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
-| supply-chain, a reusable workflow | The dependency bot gate as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release` |
+| GoodHunch docs-drift check, the Marketplace listing | docs-drift stage 1 as a step | No | `onlydole/goodhunch@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
+| docs-drift deterministic, a sub-path action | The same stage 1 check as a step | No | `onlydole/goodhunch/actions/docs-drift-deterministic@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
+| docs-drift stage 2, a reusable workflow | Jev text and screenshot checks as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
+| docs-drift prune, a reusable workflow | Deletes old screenshot run refs as a job | No | `onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
+| sec-triage, a reusable workflow | Security report triage as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
+| supply-chain, a reusable workflow | The dependency bot gate as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
 
 The keyed stages stay reusable workflows because each one keeps the key in a protected environment and splits read and write permissions across jobs, which a step can't do. The calling job has to grant every permission the reusable workflow's jobs ask for, even for a job that will skip, or the run ends in `startup_failure`. docs-drift stage 2 needs `actions: read`, `checks: write`, `contents: write`, and `pull-requests: write`. sec-triage needs `contents: read` and `issues: write`. supply-chain needs `contents: read` and `pull-requests: write`. The prune workflow needs `contents: write`.
 
@@ -102,7 +102,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: onlydole/goodhunch@0000000000000000000000000000000000000000 # v1.0.0, placeholder SHA until the first release
+      - uses: onlydole/goodhunch@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0
 ```
 
 ## Drop the checks into your own repository
