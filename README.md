@@ -77,7 +77,7 @@ GoodHunch ships as one repository with one GitHub Marketplace action, two compos
 
 | What | Runs | Needs the key | `uses` line |
 | --- | --- | --- | --- |
-| GoodHunch docs-drift check, the Marketplace listing | docs-drift stage 1 as a step | No | `onlydole/goodhunch@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
+| [GoodHunch docs-drift check](https://github.com/marketplace/actions/goodhunch-docs-drift-check), the Marketplace listing | docs-drift stage 1 as a step | No | `onlydole/goodhunch@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
 | docs-drift deterministic, a sub-path action | The same stage 1 check as a step | No | `onlydole/goodhunch/actions/docs-drift-deterministic@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
 | docs-drift stage 2, a reusable workflow | Jev text and screenshot checks as a job | Yes | `onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
 | docs-drift prune, a reusable workflow | Deletes old screenshot run refs as a job | No | `onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0` |
