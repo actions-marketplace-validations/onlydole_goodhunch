@@ -129,6 +129,7 @@ export type InlineReviewOutcome =
       readonly updated: number;
       readonly unchanged: number;
       readonly resolved: number;
+      readonly markedResolved: number;
       readonly resolveSkipped: number;
       readonly overflow: number;
       readonly reviewId: number | null;
@@ -136,11 +137,23 @@ export type InlineReviewOutcome =
   | { readonly action: "skipped"; readonly reason: "forbidden" | "unprocessable" | "stale-head"; readonly message: string };
 
 export function isPermissionError(stderr: string): boolean {
+  if (/rate limit/i.test(stderr)) return false;
   return (
     /\bHTTP\s+403\b/i.test(stderr) ||
     /Resource not accessible by integration/i.test(stderr) ||
     /\bFORBIDDEN\b/.test(stderr) ||
+    /does not have permission/i.test(stderr) ||
     /Must have (?:admin|write|push) rights/i.test(stderr)
+  );
+}
+
+function isResolvePermissionDenied(msg: string): boolean {
+  if (/rate limit/i.test(msg)) return false;
+  return (
+    /Resource not accessible by integration/i.test(msg) ||
+    /\bFORBIDDEN\b/.test(msg) ||
+    /does not have permission/i.test(msg) ||
+    /Must have (?:admin|write|push) rights/i.test(msg)
   );
 }
 
@@ -188,13 +201,53 @@ export function inlineMarker(tool: StickyTool, key: string): string {
   return `<!-- goodhunch:${tool}:inline:v1 key=${key} -->`;
 }
 
-function parseInlineKey(tool: StickyTool, body: string): string | null {
+function resolvedInlineMarker(tool: StickyTool, key: string): string {
+  if (!INLINE_KEY.test(key)) throw new GitHubFeedbackError(`inline comment key is invalid: ${JSON.stringify(key)}`);
+  return `<!-- goodhunch:${tool}:inline:v1 key=${key} status=resolved -->`;
+}
+
+function parseInlineMarker(tool: StickyTool, body: string): { readonly key: string; readonly resolved: boolean } | null {
   const prefix = `<!-- goodhunch:${tool}:inline:v1 key=`;
   if (!body.startsWith(prefix)) return null;
   const end = body.indexOf(" -->", prefix.length);
   if (end < 0) return null;
-  const key = body.slice(prefix.length, end);
-  return INLINE_KEY.test(key) ? key : null;
+  const parts = body.slice(prefix.length, end).split(" ");
+  const key = parts[0];
+  if (key === undefined || !INLINE_KEY.test(key)) return null;
+  const flags = parts.slice(1);
+  if (flags.some((f) => f !== "status=resolved")) return null;
+  return { key, resolved: flags.includes("status=resolved") };
+}
+
+function buildResolvedCommentBody(
+  tool: StickyTool,
+  key: string,
+  originalBody: string,
+  headSha: string,
+  reason: "cleared" | "moved" | "duplicate" | "superseded",
+): string {
+  const withoutMarker = originalBody.replace(/^<!-- goodhunch:[^>]+ -->\r?\n?/, "");
+  const withoutSuggestions = withoutMarker
+    .replace(/\r?\n?```suggestion\r?\n[\s\S]*?\r?\n```\r?\n?/g, "\n")
+    .replace(/<\/details>/gi, "&lt;/details&gt;")
+    .trim();
+  const shortSha = headSha.slice(0, 7);
+  const headline =
+    reason === "moved"
+      ? `**GoodHunch · ${tool}** · Superseded on \`${shortSha}\`. Moved to a newer diff line.`
+      : reason === "duplicate"
+        ? `**GoodHunch · ${tool}** · Superseded on \`${shortSha}\`. Duplicate thread.`
+        : reason === "superseded"
+          ? `**GoodHunch · ${tool}** · Superseded on \`${shortSha}\`. See current review comments on this file.`
+          : `**GoodHunch · ${tool}** · Resolved on \`${shortSha}\`. No longer reported.`;
+  const lines = [
+    resolvedInlineMarker(tool, key),
+    headline,
+    ...(withoutSuggestions !== ""
+      ? ["", "<details><summary>Previous finding</summary>", "", withoutSuggestions, "", "</details>"]
+      : []),
+  ];
+  return fitMarkdown(lines.join("\n"), GITHUB_MARKDOWN_LIMIT - 200, "Resolved comment truncated.");
 }
 
 /** Publishes a GitHub Commit Status on `sha`. */
@@ -399,6 +452,21 @@ const LIVE_HEAD_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
+function graphqlErrorSummary(res: { readonly code: number; readonly stdout: string; readonly stderr: string }): string {
+  try {
+    const parsed: unknown = JSON.parse(res.stdout);
+    if (isRecord(parsed) && Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+      return parsed.errors
+        .map((e) => (isRecord(e) ? [e.type, e.message].filter((v) => typeof v === "string").join(": ") : String(e)))
+        .join("; ")
+        .slice(0, 300);
+    }
+  } catch {
+    // Fall through to stderr/stdout.
+  }
+  return (res.stderr || res.stdout).trim().slice(0, 300);
+}
+
 async function fetchLiveHeadSha(gh: GhExec, repo: string, number: number): Promise<string | null> {
   const [owner, name] = repo.split("/");
   if (owner !== undefined && name !== undefined) {
@@ -482,13 +550,14 @@ async function fetchExistingThreadsGraphQL(
     headSha = prNode.headRefOid;
 
     for (const node of conn.nodes) {
-      if (!isRecord(node) || typeof node.id !== "string" || typeof node.path !== "string") continue;
-      const commentsConn = isRecord(node.comments) && Array.isArray(node.comments.nodes) ? node.comments.nodes : [];
+      if (!isRecord(node) || typeof node.id !== "string" || typeof node.path !== "string" || typeof node.isResolved !== "boolean") continue;
+      const commentsObj = isRecord(node.comments) ? node.comments : null;
+      const commentsConn = commentsObj !== null && Array.isArray(commentsObj.nodes) ? commentsObj.nodes : [];
       const root = commentsConn[0];
       if (!isRecord(root) || typeof root.body !== "string") continue;
       if (!graphqlAuthorMatches(root.author, author)) continue;
-      const key = parseInlineKey(tool, root.body);
-      if (key === null) continue;
+      const marker = parseInlineMarker(tool, root.body);
+      if (marker === null) continue;
       const commentId = parseCommentId(root.fullDatabaseId);
       const commentNodeId = typeof root.id === "string" && root.id !== "" ? root.id : null;
       const side = node.diffSide === "LEFT" || node.diffSide === "RIGHT" ? node.diffSide : null;
@@ -497,12 +566,12 @@ async function fetchExistingThreadsGraphQL(
         threadId: node.id,
         commentId,
         commentNodeId,
-        key,
+        key: marker.key,
         path: node.path,
         line,
         side,
         body: root.body,
-        isResolved: node.isResolved === true,
+        isResolved: node.isResolved || marker.resolved,
         isOutdated: node.isOutdated === true,
       });
     }
@@ -558,8 +627,8 @@ async function fetchExistingThreadsRest(
       ) {
         continue;
       }
-      const key = parseInlineKey(tool, c.body);
-      if (key === null) continue;
+      const marker = parseInlineMarker(tool, c.body);
+      if (marker === null) continue;
       const commentId = parseCommentId(c.id);
       const commentNodeId = typeof c.node_id === "string" && c.node_id !== "" ? c.node_id : null;
       const side = c.side === "LEFT" || c.side === "RIGHT" ? c.side : null;
@@ -568,12 +637,12 @@ async function fetchExistingThreadsRest(
         threadId: null,
         commentId,
         commentNodeId,
-        key,
+        key: marker.key,
         path: c.path,
         line,
         side,
         body: c.body,
-        isResolved: false,
+        isResolved: marker.resolved,
         isOutdated: line === null,
       });
     }
@@ -791,6 +860,7 @@ export async function syncInlineReview(options: InlineReviewOptions): Promise<In
   }
 
   let resolved = 0;
+  let markedResolved = 0;
   let resolveSkipped = 0;
   if (options.resolveOutdated !== false) {
     const prefixes = options.resolveKeyPrefixes;
@@ -799,20 +869,27 @@ export async function syncInlineReview(options: InlineReviewOptions): Promise<In
     // When any replacement overflowed the cap, retain unmatched threads so a line-moved finding
     // whose fingerprint changed isn't closed while its replacement couldn't post.
     const eligibleCleared = overflow === 0 ? clearedThreads.filter((t) => prefixAllows(t.key)) : [];
-    const toResolve: ExistingThread[] = [
-      ...eligibleCleared,
-      ...duplicateActive,
-      ...movedThreads.filter((t) => activeByKey.has(t.key) || createdKeys.has(t.key)),
+    const createdPaths = new Set(toCreate.map((c) => c.path));
+    const toResolve: { readonly thread: ExistingThread; readonly reason: "cleared" | "moved" | "duplicate" | "superseded" }[] = [
+      ...eligibleCleared.map((thread) => ({
+        thread,
+        reason: createdPaths.has(thread.path) ? ("superseded" as const) : ("cleared" as const),
+      })),
+      ...duplicateActive.map((thread) => ({ thread, reason: "duplicate" as const })),
+      ...movedThreads
+        .filter((t) => activeByKey.has(t.key) || createdKeys.has(t.key))
+        .map((thread) => ({ thread, reason: "moved" as const })),
     ];
+    let resolveForbidden = false;
     for (let i = 0; i < toResolve.length; i++) {
-      const thread = toResolve[i]!;
+      const { thread, reason } = toResolve[i]!;
       if (thread.threadId === null) {
         resolveSkipped++;
         continue;
       }
       const liveHead = await fetchLiveHeadSha(gh, repo, number);
       if (liveHead !== headSha) {
-        if (created === 0 && updated === 0 && resolved === 0) {
+        if (created === 0 && updated === 0 && resolved === 0 && markedResolved === 0) {
           return {
             action: "skipped",
             reason: "stale-head",
@@ -825,37 +902,76 @@ export async function syncInlineReview(options: InlineReviewOptions): Promise<In
         resolveSkipped += toResolve.length - i;
         break;
       }
-      const res = await gh([
-        "api",
-        "graphql",
-        "-f",
-        `query=${RESOLVE_THREAD_MUTATION}`,
-        "-f",
-        `threadId=${thread.threadId}`,
-      ]);
-      if (res.code === 0) {
-        let ok = true;
-        try {
-          const parsed: unknown = JSON.parse(res.stdout);
-          if (isRecord(parsed) && Array.isArray(parsed.errors) && parsed.errors.length > 0) ok = false;
-        } catch {
-          ok = false;
+      if (!resolveForbidden) {
+        const res = await gh([
+          "api",
+          "graphql",
+          "-f",
+          `query=${RESOLVE_THREAD_MUTATION}`,
+          "-f",
+          `threadId=${thread.threadId}`,
+        ]);
+        let ok = false;
+        if (res.code === 0) {
+          try {
+            const parsed: unknown = JSON.parse(res.stdout);
+            const hasErrors = isRecord(parsed) && Array.isArray(parsed.errors) && parsed.errors.length > 0;
+            const data = isRecord(parsed) && isRecord(parsed.data) ? parsed.data : null;
+            const payload = data && isRecord(data.resolveReviewThread) ? data.resolveReviewThread : null;
+            const resolvedThread = payload && isRecord(payload.thread) ? payload.thread : null;
+            if (!hasErrors && resolvedThread?.isResolved === true) ok = true;
+          } catch {
+            ok = false;
+          }
         }
-        if (ok) resolved++;
-        else resolveSkipped++;
+        if (ok) {
+          resolved++;
+          continue;
+        }
+        const errMsg = graphqlErrorSummary(res);
+        if (!isResolvePermissionDenied(errMsg)) {
+          resolveSkipped++;
+          continue;
+        }
+        // GitHub's GraphQL resolveReviewThread requires contents: write in addition to pull-requests: write.
+        // On least-privilege GITHUB_TOKEN runs, keep threads open and non-destructively mark the bot's own
+        // comment resolved so human replies and thread history are never deleted.
+        resolveForbidden = true;
+        const recheckHead = await fetchLiveHeadSha(gh, repo, number);
+        if (recheckHead !== headSha) {
+          if (created === 0 && updated === 0 && resolved === 0 && markedResolved === 0) {
+            return {
+              action: "skipped",
+              reason: "stale-head",
+              message:
+                recheckHead === null
+                  ? "pull request head could not be re-verified before marking threads resolved"
+                  : `pull request head moved to ${recheckHead.slice(0, 12)} before marking threads resolved`,
+            };
+          }
+          resolveSkipped += toResolve.length - i;
+          break;
+        }
+      }
+
+      const resolvedBody = buildResolvedCommentBody(tool, thread.key, thread.body, headSha, reason);
+      const edit = await editExistingComment(gh, repo, thread, resolvedBody);
+      if (edit.ok) {
+        markedResolved++;
       } else {
         resolveSkipped++;
       }
     }
   }
 
-  const changed = created > 0 || updated > 0 || resolved > 0;
+  const changed = created > 0 || updated > 0 || resolved > 0 || markedResolved > 0;
   return {
     action: changed ? "synced" : "noop",
     created,
     updated,
     unchanged,
     resolved,
+    markedResolved,
     resolveSkipped,
     overflow,
     reviewId,

@@ -165,6 +165,7 @@ export function buildSupplyChainCheckRun(
 
 interface RepoDiffLines {
   readonly right: Map<number, string>;
+  readonly rightAdded: Map<number, string>;
   readonly firstRight: number | null;
 }
 
@@ -174,12 +175,16 @@ function indexRepoDiff(diff: string | readonly DiffFile[]): Map<string, RepoDiff
   for (const file of files) {
     if (file.binary || file.source !== "pr") continue;
     const right = new Map<number, string>();
+    const rightAdded = new Map<number, string>();
     let firstRight: number | null = null;
     for (const hunk of file.hunks) {
       for (const line of hunk.lines) {
         if (line.newLine !== null) {
           right.set(line.newLine, line.text);
-          if (line.kind === "add" && firstRight === null) firstRight = line.newLine;
+          if (line.kind === "add") {
+            rightAdded.set(line.newLine, line.text);
+            if (firstRight === null) firstRight = line.newLine;
+          }
         }
       }
     }
@@ -187,16 +192,238 @@ function indexRepoDiff(diff: string | readonly DiffFile[]): Map<string, RepoDiff
       const first = right.keys().next().value;
       if (typeof first === "number") firstRight = first;
     }
-    out.set(file.path, { right, firstRight });
+    out.set(file.path, { right, rightAdded, firstRight });
   }
   return out;
 }
 
 function findBumpLine(diff: RepoDiffLines, packageName: string): number | null {
+  for (const [lineNo, text] of diff.rightAdded) {
+    if (text.includes(packageName)) return lineNo;
+  }
   for (const [lineNo, text] of diff.right) {
     if (text.includes(packageName)) return lineNo;
   }
   return diff.firstRight;
+}
+
+function findMatchingLine(
+  map: Map<number, string>,
+  pred: (text: string) => boolean,
+  claimed?: ReadonlySet<number>,
+): number | null {
+  for (const [lineNo, text] of map) {
+    if (claimed?.has(lineNo) === true) continue;
+    if (pred(text)) return lineNo;
+  }
+  return null;
+}
+
+interface JobBlock {
+  readonly jobLine: number | null;
+  readonly lines: readonly { readonly lineNo: number; readonly text: string; readonly added: boolean }[];
+}
+
+function extractJobBlock(diff: RepoDiffLines, jobId: string): JobBlock {
+  const escaped = jobId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const jobPattern = new RegExp(`^\\s+${escaped}\\s*:`);
+  let seenJobsKey = false;
+  for (const text of diff.right.values()) {
+    if (/^jobs\s*:/.test(text)) {
+      seenJobsKey = true;
+      break;
+    }
+  }
+  let inJobs = !seenJobsKey;
+  let inJob = false;
+  let jobLine: number | null = null;
+  let jobIndent = 0;
+  const lines: { readonly lineNo: number; readonly text: string; readonly added: boolean }[] = [];
+  for (const [lineNo, text] of diff.right) {
+    const trimmed = text.trim();
+    const indent = trimmed === "" ? -1 : text.search(/\S/);
+    if (!inJob) {
+      if (!inJobs) {
+        if (/^jobs\s*:/.test(text)) inJobs = true;
+        continue;
+      }
+      if (seenJobsKey && trimmed !== "" && !trimmed.startsWith("#") && indent === 0) {
+        inJobs = false;
+        continue;
+      }
+      if (!/^\s*-/.test(text) && jobPattern.test(text)) {
+        inJob = true;
+        jobLine = lineNo;
+        jobIndent = indent;
+      }
+      continue;
+    }
+    if (trimmed !== "" && !trimmed.startsWith("#") && indent <= jobIndent) break;
+    lines.push({ lineNo, text, added: diff.rightAdded.has(lineNo) });
+  }
+  return { jobLine, lines };
+}
+
+function findJobStepUsesLine(
+  block: JobBlock,
+  stepNum: number | null,
+  ref: string,
+  claimed?: ReadonlySet<number>,
+): number | null {
+  const matches = block.lines.filter((l) => /\buses\s*:/.test(l.text) && l.text.includes(ref));
+  if (matches.length === 0) return null;
+
+  if (stepNum !== null) {
+    let inSteps = false;
+    let stepsIndent = -1;
+    let itemIndent = -1;
+    let currentStep = 0;
+    let lastLineNo = -1;
+    for (const l of block.lines) {
+      if (inSteps && lastLineNo !== -1 && l.lineNo !== lastLineNo + 1) break;
+      lastLineNo = l.lineNo;
+      const trimmed = l.text.trim();
+      if (trimmed === "" || trimmed.startsWith("#")) continue;
+      const indent = l.text.search(/\S/);
+      if (!inSteps) {
+        if (/^\s*steps\s*:/.test(l.text)) {
+          inSteps = true;
+          stepsIndent = indent;
+        }
+        continue;
+      }
+      if (indent <= stepsIndent) break;
+      if (/^\s*-\s+/.test(l.text)) {
+        if (itemIndent === -1) itemIndent = indent;
+        if (indent === itemIndent) currentStep++;
+      }
+      if (currentStep === stepNum && /\buses\s*:/.test(l.text) && l.text.includes(ref) && claimed?.has(l.lineNo) !== true) {
+        return l.lineNo;
+      }
+    }
+  }
+
+  const unclaimedAdded = matches.find((l) => l.added && claimed?.has(l.lineNo) !== true);
+  if (unclaimedAdded !== undefined) return unclaimedAdded.lineNo;
+  const unclaimed = matches.find((l) => claimed?.has(l.lineNo) !== true);
+  if (unclaimed !== undefined) return unclaimed.lineNo;
+  const addedMatch = matches.find((l) => l.added);
+  return addedMatch?.lineNo ?? matches[0]!.lineNo;
+}
+
+function findRepoFindingLine(diff: RepoDiffLines, f: StaticFinding, claimed?: ReadonlySet<number>): number | null {
+  if (f.line !== null && diff.right.has(f.line)) return f.line;
+
+  if (f.rule === "SC003") {
+    const jobStep = /^job\s+(\S+)(?:\s+step\s+(\d+))?\s+uses:\s*(\S+)/.exec(f.evidence);
+    if (jobStep !== null) {
+      const jobId = jobStep[1]!;
+      const stepNum = jobStep[2] !== undefined ? Number(jobStep[2]) : null;
+      const ref = jobStep[3]!.replace(/^['"]|['"]$/g, "");
+      const block = extractJobBlock(diff, jobId);
+      const scoped = findJobStepUsesLine(block, stepNum, ref, claimed);
+      if (scoped !== null) return scoped;
+    }
+    const usesMatch = /\buses:\s*(\S+)/.exec(f.evidence);
+    const ref = usesMatch?.[1]?.replace(/^['"]|['"]$/g, "") ?? "";
+    if (ref !== "") {
+      const addedExact = findMatchingLine(diff.rightAdded, (text) => /\buses\s*:/.test(text) && text.includes(ref), claimed);
+      if (addedExact !== null) return addedExact;
+      const addedLoose = findMatchingLine(diff.rightAdded, (text) => text.includes(ref), claimed);
+      if (addedLoose !== null) return addedLoose;
+      const exactUnclaimed = findMatchingLine(diff.right, (text) => /\buses\s*:/.test(text) && text.includes(ref), claimed);
+      if (exactUnclaimed !== null) return exactUnclaimed;
+      const exactAny = findMatchingLine(diff.rightAdded, (text) => /\buses\s*:/.test(text) && text.includes(ref));
+      if (exactAny !== null) return exactAny;
+      const loose = findMatchingLine(diff.right, (text) => text.includes(ref));
+      if (loose !== null) return loose;
+    }
+  }
+
+  if (f.rule === "SC004") {
+    const secretsMatch = /^job\s+(\S+)\s+now inherits all secrets(?=\s|$)/.exec(f.evidence);
+    if (secretsMatch !== null) {
+      const block = extractJobBlock(diff, secretsMatch[1]!);
+      const hit =
+        block.lines.find((l) => l.added && /\bsecrets\s*:\s*inherit\b/.test(l.text)) ??
+        block.lines.find((l) => /\bsecrets\s*:\s*inherit\b/.test(l.text));
+      if (hit !== undefined) return hit.lineNo;
+      if (block.jobLine !== null) return block.jobLine;
+    }
+    const jobMatch = /^job\s+(\S+)\s+permissions(?=\s|$)/.exec(f.evidence);
+    if (jobMatch !== null) {
+      const block = extractJobBlock(diff, jobMatch[1]!);
+      const jobPerm = block.lines.find((l) => /^\s*permissions\s*:/.test(l.text));
+      if (jobPerm !== undefined) return jobPerm.lineNo;
+      const topPerm = findMatchingLine(diff.right, (text) => /^permissions\s*:/.test(text));
+      if (topPerm !== null) return topPerm;
+      if (block.jobLine !== null) return block.jobLine;
+    }
+    const topPerm = findMatchingLine(diff.right, (text) => /^permissions\s*:/.test(text));
+    if (topPerm !== null) return topPerm;
+    const permLine = findMatchingLine(diff.right, (text) => /^\s*permissions\s*:/.test(text));
+    if (permLine !== null) return permLine;
+  }
+
+  if (f.rule === "SC005") {
+    const trig = /\b(pull_request_target|workflow_run)\b/.exec(f.evidence)?.[1];
+    if (trig !== undefined) {
+      const addedHit = findMatchingLine(diff.rightAdded, (text) => text.includes(trig), claimed);
+      if (addedHit !== null) return addedHit;
+      const hit = findMatchingLine(diff.right, (text) => text.includes(trig), claimed);
+      if (hit !== null) return hit;
+    }
+  }
+
+  if (f.rule === "SC012" || f.rule === "SC015") {
+    const pkg = /^(@[^\s@/]+\/[^\s@]+|[^\s@]+)/.exec(f.evidence)?.[1];
+    if (pkg !== undefined) {
+      const addedHit = findMatchingLine(diff.rightAdded, (text) => text.includes(pkg));
+      if (addedHit !== null) return addedHit;
+      const hit = findMatchingLine(diff.right, (text) => text.includes(pkg));
+      if (hit !== null) return hit;
+    }
+  }
+
+  return diff.firstRight;
+}
+
+function findingScopeTag(
+  f: StaticFinding,
+  fileDiff: RepoDiffLines,
+  line: number,
+  sc003Counts: Map<string, number>,
+): string {
+  if (f.rule === "SC003") {
+    const m = /^job\s+(\S+)(?:\s+step\s+\d+)?\s+uses:\s*(\S+)/.exec(f.evidence);
+    if (m !== null) {
+      const jobId = m[1]!;
+      const ref = m[2]!.replace(/^['"]|['"]$/g, "");
+      const block = extractJobBlock(fileDiff, jobId);
+      const visibleMatches = block.lines.filter(
+        (l) => l.lineNo <= line && /\buses\s*:/.test(l.text) && l.text.includes(ref),
+      );
+      if (visibleMatches.length > 0 && visibleMatches.some((l) => l.lineNo === line)) {
+        return `job ${jobId} uses:${ref}#${visibleMatches.length}`;
+      }
+      const base = `${f.file}\0job ${jobId} uses:${ref}`;
+      const occ = (sc003Counts.get(base) ?? 0) + 1;
+      sc003Counts.set(base, occ);
+      return `job ${jobId} uses:${ref}#${occ}`;
+    }
+  }
+  if (f.rule === "SC004") {
+    const secrets = /^job\s+(\S+)\s+now inherits all secrets(?=\s|$)/.exec(f.evidence);
+    if (secrets !== null) return `job ${secrets[1]!} secrets-inherit`;
+    const jobPerm = /^job\s+(\S+)\s+permissions(?=\s|$)/.exec(f.evidence);
+    if (jobPerm !== null) return `job ${jobPerm[1]!} permissions`;
+    if (/^workflow\s+permissions(?=\s|$)/.test(f.evidence)) return "workflow permissions";
+  }
+  if (f.rule === "SC012" || f.rule === "SC015") {
+    const m = /^(@[^\s@/]+\/[^\s@]+|[^\s@]+)/.exec(f.evidence);
+    if (m !== null) return m[1]!;
+  }
+  return "";
 }
 
 /**
@@ -217,6 +444,8 @@ export function buildSupplyChainInlineFindings(
   let unanchored = 0;
 
   const depDenyByRoot = new Map<string, StaticFinding[]>();
+  const claimedLinesByKey = new Map<string, Set<number>>();
+  const sc003Counts = new Map<string, number>();
   const ordered = [...report.deterministic.findings].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "deny" ? -1 : 1));
 
   for (const f of ordered) {
@@ -236,13 +465,16 @@ export function buildSupplyChainInlineFindings(
     }
 
     const fileDiff = diffIndex.get(f.file);
-    const line =
-      f.line !== null && fileDiff?.right.has(f.line) === true
-        ? f.line
-        : fileDiff?.firstRight ?? null;
+    const claimKey = `${f.file}\0${f.rule}`;
+    const claimed = claimedLinesByKey.get(claimKey) ?? new Set<number>();
+    const line = fileDiff !== undefined ? findRepoFindingLine(fileDiff, f, claimed) : null;
     if (line === null) {
       unanchored++;
       continue;
+    }
+    if (f.rule === "SC003" || f.rule === "SC005") {
+      claimed.add(line);
+      claimedLinesByKey.set(claimKey, claimed);
     }
 
     const severityLabel = f.severity === "deny" ? "**Deny**" : "Review";
@@ -253,8 +485,11 @@ export function buildSupplyChainInlineFindings(
       "",
       `<sub>Deterministic rule · ${FIXED_TEMPLATE_NOTE}</sub>`,
     ].join("\n");
+    const scopeTag = findingScopeTag(f, fileDiff!, line, sc003Counts);
     comments.push({
-      key: inlineFingerprint(["sc-repo", f.rule, f.file, String(line)]),
+      key: inlineFingerprint(
+        scopeTag !== "" ? ["sc-repo", f.rule, f.file, scopeTag] : ["sc-repo", f.rule, f.file, String(line)],
+      ),
       path: f.file,
       line,
       side: "RIGHT",

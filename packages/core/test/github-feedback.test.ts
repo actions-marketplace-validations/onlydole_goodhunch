@@ -146,7 +146,7 @@ describe("publishCheckRun", () => {
 describe("syncInlineReview", () => {
   interface MockThread {
     id: string;
-    isResolved: boolean;
+    isResolved?: boolean;
     isOutdated: boolean;
     path: string;
     line: number | null;
@@ -162,6 +162,10 @@ describe("syncInlineReview", () => {
     options: {
       liveHeadSha?: string;
       forbidResolve?: boolean;
+      forbidResolveGraphql200?: boolean;
+      rateLimitResolve?: boolean;
+      errorResolve?: boolean;
+      forbidPatch?: boolean;
       failGraphql?: boolean;
       forbidReview?: boolean;
       unprocessableReview?: boolean;
@@ -173,6 +177,8 @@ describe("syncInlineReview", () => {
     const gqlUpdates: { id: string; body: string }[] = [];
     const reviews: unknown[] = [];
     const resolved: string[] = [];
+    const deleted: string[] = [];
+    let resolveAttempts = 0;
     const liveHead = options.liveHeadSha ?? SHA;
     const gh: GhExec = async (args, opts = {}) => {
       calls.push({ args: [...args], ...(opts.input !== undefined ? { input: opts.input } : {}) });
@@ -191,7 +197,7 @@ describe("syncInlineReview", () => {
                       pageInfo: { hasNextPage: false, endCursor: null },
                       nodes: threads.map((t) => ({
                         id: t.id,
-                        isResolved: t.isResolved,
+                        ...(t.isResolved !== undefined ? { isResolved: t.isResolved } : {}),
                         isOutdated: t.isOutdated,
                         path: t.path,
                         line: t.line,
@@ -225,7 +231,22 @@ describe("syncInlineReview", () => {
           };
         }
         if (query.includes("resolveReviewThread")) {
+          resolveAttempts++;
           if (options.forbidResolve) return { code: 1, stdout: "", stderr: "FORBIDDEN: Resource not accessible by integration" };
+          if (options.forbidResolveGraphql200) {
+            return {
+              code: 0,
+              stdout: JSON.stringify({
+                data: { resolveReviewThread: null },
+                errors: [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }],
+              }),
+              stderr: "",
+            };
+          }
+          if (options.rateLimitResolve) {
+            return { code: 1, stdout: "", stderr: "gh: You have exceeded a secondary rate limit (HTTP 403)" };
+          }
+          if (options.errorResolve) return { code: 1, stdout: "", stderr: "HTTP 500 Internal Server Error" };
           const threadId = args.find((a) => a.startsWith("threadId="))!.slice("threadId=".length);
           resolved.push(threadId);
           return { code: 0, stdout: JSON.stringify({ data: { resolveReviewThread: { thread: { id: threadId, isResolved: true } } } }), stderr: "" };
@@ -258,10 +279,16 @@ describe("syncInlineReview", () => {
         };
       }
       if (args[0] === "api" && args[1] === "--method" && args[2] === "PATCH") {
+        if (options.forbidPatch) return { code: 1, stdout: "", stderr: "HTTP 403 Resource not accessible by integration" };
         const id = args[3]!.split("/").pop()!;
         const body = (JSON.parse(opts.input!) as { body: string }).body;
         patches.push({ id, body });
         return { code: 0, stdout: "{}", stderr: "" };
+      }
+      if (args[0] === "api" && args[1] === "--method" && args[2] === "DELETE") {
+        const id = args[3]!.split("/").pop()!;
+        deleted.push(id);
+        return { code: 0, stdout: "", stderr: "" };
       }
       if (args[0] === "api" && args[1] === "--method" && args[2] === "POST") {
         if (options.forbidReview) return { code: 1, stdout: "", stderr: "HTTP 403 Resource not accessible by integration" };
@@ -271,7 +298,7 @@ describe("syncInlineReview", () => {
       }
       return { code: 1, stdout: "", stderr: `unexpected ${args.join(" ")}` };
     };
-    return { gh, calls, patches, gqlUpdates, reviews, resolved };
+    return { gh, calls, patches, gqlUpdates, reviews, resolved, deleted, getResolveAttempts: () => resolveAttempts };
   }
 
   test("deduplicates unchanged threads, edits changed ones (including 64-bit IDs) in place, auto-resolves fixed ones, and batches new ones", async () => {
@@ -352,6 +379,7 @@ describe("syncInlineReview", () => {
       updated: 1,
       unchanged: 1,
       resolved: 1,
+      markedResolved: 0,
       resolveSkipped: 0,
       overflow: 0,
       reviewId: 501,
@@ -811,7 +839,7 @@ describe("syncInlineReview", () => {
     expect(outMidLoop).toMatchObject({ action: "synced", resolved: 1, resolveSkipped: 1 });
   });
 
-  test("refuses sec-triage and handles forbidden resolve or review gracefully", async () => {
+  test("refuses sec-triage, marks resolved non-destructively when resolveReviewThread is forbidden, and skips on rate limit or missing isResolved", async () => {
     const f = fakeReviewGh(
       [
         {
@@ -826,7 +854,7 @@ describe("syncInlineReview", () => {
           author: { __typename: "Bot", login: "github-actions" },
         },
       ],
-      { forbidResolve: true },
+      { forbidResolve: true, forbidPatch: true },
     );
     await expect(
       syncInlineReview({ gh: f.gh, tool: "sec-triage" as never, repo: "o/r", number: 1, headSha: SHA, author: "github-actions[bot]", comments: [] }),
@@ -847,10 +875,324 @@ describe("syncInlineReview", () => {
       updated: 0,
       unchanged: 0,
       resolved: 0,
+      markedResolved: 0,
       resolveSkipped: 1,
       overflow: 0,
       reviewId: null,
     });
+    expect(f.deleted).toEqual([]);
+
+    // When GraphQL resolveReviewThread returns explicit FORBIDDEN (least-privilege GITHUB_TOKEN with
+    // contents: read), non-destructively mark the bot's own comment resolved in place (stripping stale
+    // suggestions and never calling DELETE). Missing isResolved nodes are ignored.
+    const fMarkFallback = fakeReviewGh(
+      [
+        {
+          id: "T_SUGG",
+          isResolved: false,
+          isOutdated: true,
+          path: "README.md",
+          line: null,
+          diffSide: "RIGHT",
+          fullDatabaseId: "4814166115",
+          body: `${inlineMarker("docs-drift", "det:aaa1")}\n**GoodHunch · docs-drift** · Error: broken link.\n\n\`\`\`suggestion\nfixed line\n\`\`\`\n\n<sub>Fixed template.</sub>`,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+        {
+          id: "T_MISSING_RESOLVED",
+          isOutdated: false,
+          path: "README.md",
+          line: 5,
+          diffSide: "RIGHT",
+          fullDatabaseId: "4814166116",
+          body: `${inlineMarker("docs-drift", "det:aaa2")}\nmissing isResolved must be ignored`,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+        {
+          id: "T_ALREADY_MARKED",
+          isResolved: false,
+          isOutdated: false,
+          path: "src/cli.ts",
+          line: 3,
+          diffSide: "LEFT",
+          fullDatabaseId: "4814166117",
+          body: `<!-- goodhunch:docs-drift:inline:v1 key=det:aaa3 status=resolved -->\n**GoodHunch · docs-drift** · Resolved on \`0123456\`. No longer reported.`,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+        {
+          id: "T_SECOND",
+          isResolved: false,
+          isOutdated: false,
+          path: "src/cli.ts",
+          line: 3,
+          diffSide: "LEFT",
+          fullDatabaseId: "4814166118",
+          body: `${inlineMarker("docs-drift", "det:aaa4")}\n**GoodHunch · docs-drift** · Removed flag.`,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+      ],
+      { forbidResolveGraphql200: true },
+    );
+    const outFallback = await syncInlineReview({
+      gh: fMarkFallback.gh,
+      tool: "docs-drift",
+      repo: "o/r",
+      number: 8,
+      headSha: SHA,
+      author: "github-actions[bot]",
+      comments: [],
+    });
+    expect(outFallback).toEqual({
+      action: "synced",
+      created: 0,
+      updated: 0,
+      unchanged: 0,
+      resolved: 0,
+      markedResolved: 2,
+      resolveSkipped: 0,
+      overflow: 0,
+      reviewId: null,
+    });
+    expect(fMarkFallback.deleted).toEqual([]);
+    expect(fMarkFallback.patches.map((p) => p.id)).toEqual(["4814166115", "4814166118"]);
+    expect(fMarkFallback.patches[0]!.body).toContain("key=det:aaa1 status=resolved -->");
+    expect(fMarkFallback.patches[0]!.body).toContain(`Resolved on \`${SHA.slice(0, 7)}\``);
+    expect(fMarkFallback.patches[0]!.body).not.toContain("```suggestion");
+    expect(fMarkFallback.patches[0]!.body).toContain("<details><summary>Previous finding</summary>");
+    // Cached resolveForbidden avoids repeating failed GraphQL resolveReviewThread calls.
+    expect(fMarkFallback.getResolveAttempts()).toBe(1);
+
+    // Secondary rate-limit HTTP 403 and 500 errors must NEVER enable the fallback or mutate comments.
+    const fRateLimit = fakeReviewGh(
+      [
+        {
+          id: "T_RL",
+          isResolved: false,
+          isOutdated: false,
+          path: "README.md",
+          line: 5,
+          diffSide: "RIGHT",
+          fullDatabaseId: "4814166198",
+          body: `${inlineMarker("docs-drift", "det:rl1")}\nold`,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+      ],
+      { rateLimitResolve: true },
+    );
+    const outRl = await syncInlineReview({
+      gh: fRateLimit.gh,
+      tool: "docs-drift",
+      repo: "o/r",
+      number: 8,
+      headSha: SHA,
+      author: "github-actions[bot]",
+      comments: [],
+    });
+    expect(outRl).toMatchObject({ action: "noop", resolved: 0, markedResolved: 0, resolveSkipped: 1 });
+    expect(fRateLimit.patches).toEqual([]);
+    expect(fRateLimit.deleted).toEqual([]);
+
+    const fServerError = fakeReviewGh(
+      [
+        {
+          id: "T_ERR",
+          isResolved: false,
+          isOutdated: false,
+          path: "README.md",
+          line: 5,
+          diffSide: "RIGHT",
+          fullDatabaseId: "4814166199",
+          body: `${inlineMarker("docs-drift", "det:err1")}\nold`,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+      ],
+      { errorResolve: true },
+    );
+    const outErr = await syncInlineReview({
+      gh: fServerError.gh,
+      tool: "docs-drift",
+      repo: "o/r",
+      number: 8,
+      headSha: SHA,
+      author: "github-actions[bot]",
+      comments: [],
+    });
+    expect(outErr).toMatchObject({ action: "noop", resolved: 0, markedResolved: 0, resolveSkipped: 1 });
+    expect(fServerError.patches).toEqual([]);
+    expect(fServerError.deleted).toEqual([]);
+
+    // Head moves between marking thread #1 resolved and thread #2 -> stop before mutating thread #2.
+    let headPollCount = 0;
+    const midPatched: string[] = [];
+    const movedSha = "fedcba9876543210fedcba9876543210fedcba98";
+    const ghMidMark: GhExec = async (args) => {
+      if (args[0] === "api" && args[1] === "graphql") {
+        const query = args.find((a) => a.startsWith("query=")) ?? "";
+        if (query.includes("reviewThreads")) {
+          return {
+            code: 0,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  pullRequest: {
+                    headRefOid: SHA,
+                    reviewThreads: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: [
+                        {
+                          id: "T_M1",
+                          isResolved: false,
+                          isOutdated: true,
+                          path: "README.md",
+                          line: null,
+                          originalLine: 1,
+                          diffSide: "RIGHT",
+                          comments: {
+                            nodes: [
+                              {
+                                id: "C_M1",
+                                fullDatabaseId: "4814166201",
+                                body: `${inlineMarker("docs-drift", "det:m1")}\nold 1`,
+                                author: { __typename: "Bot", login: "github-actions" },
+                              },
+                            ],
+                          },
+                        },
+                        {
+                          id: "T_M2",
+                          isResolved: false,
+                          isOutdated: true,
+                          path: "README.md",
+                          line: null,
+                          originalLine: 2,
+                          diffSide: "RIGHT",
+                          comments: {
+                            nodes: [
+                              {
+                                id: "C_M2",
+                                fullDatabaseId: "4814166202",
+                                body: `${inlineMarker("docs-drift", "det:m2")}\nold 2`,
+                                author: { __typename: "Bot", login: "github-actions" },
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
+        if (query.includes("headRefOid")) {
+          headPollCount++;
+          // Poll 1: before resolve attempt on T_M1; Poll 2: re-verify before PATCH on T_M1; Poll 3: before PATCH on T_M2 -> moved!
+          return {
+            code: 0,
+            stdout: JSON.stringify({ data: { repository: { pullRequest: { headRefOid: headPollCount <= 2 ? SHA : movedSha } } } }),
+            stderr: "",
+          };
+        }
+        if (query.includes("resolveReviewThread")) {
+          return { code: 1, stdout: "", stderr: "FORBIDDEN: Resource not accessible by integration" };
+        }
+      }
+      if (args[0] === "api" && args[1] === "--method" && args[2] === "PATCH") {
+        midPatched.push(args[3]!.split("/").pop()!);
+        return { code: 0, stdout: "{}", stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: `unexpected ${args.join(" ")}` };
+    };
+    const outMidMark = await syncInlineReview({
+      gh: ghMidMark,
+      tool: "docs-drift",
+      repo: "o/r",
+      number: 8,
+      headSha: SHA,
+      author: "github-actions[bot]",
+      comments: [],
+    });
+    expect(outMidMark).toMatchObject({ action: "synced", resolved: 0, markedResolved: 1, resolveSkipped: 1 });
+    expect(midPatched).toEqual(["4814166201"]);
+
+    // Moved thread in permission fallback must say "Superseded", not "No longer reported".
+    const movedKey = "det:moved1";
+    const fMoved = fakeReviewGh(
+      [
+        {
+          id: "T_MOVED_FALLBACK",
+          isResolved: false,
+          isOutdated: true,
+          path: "README.md",
+          line: 10,
+          diffSide: "RIGHT",
+          fullDatabaseId: "4814166301",
+          body: `${inlineMarker("docs-drift", movedKey)}\n**GoodHunch · docs-drift** · Error: broken link.`,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+      ],
+      { forbidResolve: true },
+    );
+    const outMoved = await syncInlineReview({
+      gh: fMoved.gh,
+      tool: "docs-drift",
+      repo: "o/r",
+      number: 8,
+      headSha: SHA,
+      author: "github-actions[bot]",
+      comments: [{ key: movedKey, path: "README.md", line: 14, side: "RIGHT", body: "**GoodHunch · docs-drift** · Error: broken link." }],
+    });
+    expect(outMoved).toMatchObject({ action: "synced", created: 1, markedResolved: 1 });
+    expect(fMoved.patches).toHaveLength(1);
+    expect(fMoved.patches[0]!.body).toContain(`Superseded on \`${SHA.slice(0, 7)}\``);
+    expect(fMoved.patches[0]!.body).not.toContain("No longer reported");
+
+    // Same-line duplicate thread in permission fallback must say "Duplicate thread", not "Moved to a newer diff line".
+    const dupKey = "det:dup1";
+    const dupBody = `${inlineMarker("docs-drift", dupKey)}\n**GoodHunch · docs-drift** · Error: broken link.`;
+    const fDup = fakeReviewGh(
+      [
+        {
+          id: "T_DUP_KEEP",
+          isResolved: false,
+          isOutdated: false,
+          path: "README.md",
+          line: 14,
+          diffSide: "RIGHT",
+          fullDatabaseId: "4814166401",
+          body: dupBody,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+        {
+          id: "T_DUP_EXTRA",
+          isResolved: false,
+          isOutdated: false,
+          path: "README.md",
+          line: 14,
+          diffSide: "RIGHT",
+          fullDatabaseId: "4814166402",
+          body: dupBody,
+          author: { __typename: "Bot", login: "github-actions" },
+        },
+      ],
+      { forbidResolve: true },
+    );
+    const outDup = await syncInlineReview({
+      gh: fDup.gh,
+      tool: "docs-drift",
+      repo: "o/r",
+      number: 8,
+      headSha: SHA,
+      author: "github-actions[bot]",
+      comments: [{ key: dupKey, path: "README.md", line: 14, side: "RIGHT", body: "**GoodHunch · docs-drift** · Error: broken link." }],
+    });
+    expect(outDup).toMatchObject({ action: "synced", unchanged: 1, markedResolved: 1 });
+    expect(fDup.patches).toHaveLength(1);
+    expect(fDup.patches[0]!.id).toBe("4814166402");
+    expect(fDup.patches[0]!.body).toContain("Duplicate thread.");
+    expect(fDup.patches[0]!.body).not.toContain("Moved to a newer diff line");
 
     const f403 = fakeReviewGh([], { forbidReview: true });
     const skipped = await syncInlineReview({

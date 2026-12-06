@@ -184,14 +184,20 @@ function findLineInDiff(
   preferredFile: string | undefined,
   needle: string,
   preferSide: "LEFT" | "RIGHT",
+  allowedFiles?: ReadonlySet<string>,
+  excludedFile?: string,
 ): { readonly path: string; readonly line: number; readonly side: "LEFT" | "RIGHT" } | null {
+  const isAllowed = (path: string) => {
+    if (excludedFile !== undefined && path === excludedFile) return false;
+    return allowedFiles === undefined || allowedFiles.has(path);
+  };
   const ordered: DiffFileIndex[] = [];
-  if (preferredFile !== undefined) {
+  if (preferredFile !== undefined && isAllowed(preferredFile)) {
     const direct = diffIndex.get(preferredFile);
     if (direct !== undefined) ordered.push(direct);
   }
   for (const entry of diffIndex.values()) {
-    if (entry.path !== preferredFile) ordered.push(entry);
+    if (entry.path !== preferredFile && isAllowed(entry.path)) ordered.push(entry);
   }
   const sides: readonly ("LEFT" | "RIGHT")[] = preferSide === "LEFT" ? ["LEFT", "RIGHT"] : ["RIGHT", "LEFT"];
   for (const entry of ordered) {
@@ -202,7 +208,7 @@ function findLineInDiff(
       }
     }
   }
-  if (preferredFile !== undefined) {
+  if (preferredFile !== undefined && isAllowed(preferredFile)) {
     const direct = diffIndex.get(preferredFile);
     if (direct?.firstChanged !== null && direct?.firstChanged !== undefined) {
       return { path: direct.path, line: direct.firstChanged.line, side: direct.firstChanged.side };
@@ -219,7 +225,23 @@ function findLineInDiff(
   return null;
 }
 
+function sourceFileForRemoved(report: DocsDriftReport, f: DeterministicFinding): string | undefined {
+  if (f.context.file !== undefined && f.context.file !== "") return f.context.file;
+  for (const sc of report.deterministic.surfaceChanges) {
+    if (
+      ("old_flag" in sc && sc.old_flag === f.subject) ||
+      ("old_env" in sc && sc.old_env === f.subject) ||
+      ("name" in sc && sc.name === f.subject) ||
+      ("removed_line" in sc && typeof sc.removed_line === "string" && matchesToken(sc.removed_line, f.subject))
+    ) {
+      return sc.file;
+    }
+  }
+  return undefined;
+}
+
 function anchorDeterministicFinding(
+  report: DocsDriftReport,
   f: DeterministicFinding,
   diffIndex: Map<string, DiffFileIndex>,
   ctx: DocsDriftInlineContext,
@@ -250,7 +272,17 @@ function anchorDeterministicFinding(
 
   // Case 2: doc wasn't modified in the PR, so anchor on the code line that removed the identifier.
   if (f.kind === "removed-identifier-documented" && f.doc !== null) {
-    const anchor = findLineInDiff(diffIndex, f.context.file, f.subject, "LEFT");
+    const preferred = sourceFileForRemoved(report, f);
+    const codeSet = new Set<string>(report.deterministic.codeFiles);
+    if (preferred !== undefined) codeSet.add(preferred);
+    const anchor = findLineInDiff(
+      diffIndex,
+      preferred,
+      f.subject,
+      "LEFT",
+      codeSet.size > 0 ? codeSet : undefined,
+      f.doc,
+    );
     if (anchor !== null) {
       const kind = f.context.identifierKind ?? "identifier";
       const docLink = fileRef(ctx, f.doc, f.line);
@@ -260,7 +292,7 @@ function anchorDeterministicFinding(
         `<sub>Deterministic check · ${FIXED_TEMPLATE_NOTE}</sub>`,
       ].join("\n");
       return {
-        key: `det:${inlineFingerprint(["det-code", f.kind, f.doc, String(f.line ?? 0), f.subject, anchor.path])}`,
+        key: `det:${inlineFingerprint(["det-code", f.kind, f.doc, String(f.line ?? 0), f.subject])}`,
         path: anchor.path,
         line: anchor.line,
         side: anchor.side,
@@ -355,7 +387,9 @@ function anchorTextFlag(
   // Otherwise anchor on the changed source line that triggered the check.
   const src = surfaceFileForText(report, r);
   if (src !== null) {
-    const anchor = findLineInDiff(diffIndex, src.file, src.needle, "RIGHT");
+    const codeSet = new Set<string>(report.deterministic.codeFiles);
+    codeSet.add(src.file);
+    const anchor = findLineInDiff(diffIndex, src.file, src.needle, "RIGHT", codeSet, r.doc);
     if (anchor !== null) {
       const docLink = fileRef(ctx, r.doc, docLine);
       const body = [
@@ -418,7 +452,7 @@ export function buildDocsDriftInlineFindings(
   for (const f of report.deterministic.findings) {
     if (f.severity !== "error") continue;
     totalHighSignal++;
-    const c = anchorDeterministicFinding(f, diffIndex, ctx);
+    const c = anchorDeterministicFinding(report, f, diffIndex, ctx);
     if (c !== null) comments.push(c);
   }
   for (const r of report.text) {

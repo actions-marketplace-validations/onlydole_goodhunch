@@ -109,6 +109,37 @@ describe("docs-drift commit status and inline review comments", () => {
     expect(inline.comments[0]!.side).toBe("LEFT");
   });
 
+  test("keeps removed-flag findings anchored on code files even when another doc deletes the flag in the same diff", async () => {
+    const diff = [
+      "diff --git a/README.md b/README.md",
+      "--- a/README.md",
+      "+++ b/README.md",
+      "@@ -1,2 +1,2 @@",
+      "-Run `tool --out-dir public`.",
+      "+Run `tool --output public`.",
+      " Keep this line.",
+      "diff --git a/src/cli.ts b/src/cli.ts",
+      "--- a/src/cli.ts",
+      "+++ b/src/cli.ts",
+      "@@ -1,2 +1,2 @@",
+      '-export const USAGE = "tool --out-dir <dir>";',
+      '+export const USAGE = "tool --output <dir>";',
+      " export const OK = true;",
+    ].join("\n");
+    const repo = snapshotFromRecord({
+      "README.md": "Run `tool --output public`.\nKeep this line.\n",
+      "docs/index.html": "<p>Run <code>tool --out-dir public</code>.</p>\n",
+      "src/cli.ts": 'export const USAGE = "tool --output <dir>";\nexport const OK = true;\n',
+    });
+    const report = await runDocsDrift({ diff, repo, mode: "deterministic-only" });
+    const inline = buildDocsDriftInlineFindings(report, diff, CTX);
+    expect(inline.comments).toHaveLength(1);
+    expect(inline.comments[0]!.path).toBe("src/cli.ts");
+    expect(inline.comments[0]!.line).toBe(1);
+    expect(inline.comments[0]!.side).toBe("LEFT");
+    expect(inline.comments[0]!.body).toContain("docs/index.html:1");
+  });
+
   test("percent-encodes spaces and parens in renamed Markdown suggestion paths", async () => {
     const diff = [
       "diff --git a/docs/old-guide.md b/docs/new guide (v2).md",

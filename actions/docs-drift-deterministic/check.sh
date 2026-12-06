@@ -292,7 +292,10 @@ if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && command -v gh > 
     else
       ir_args+=(--author "github-actions[bot]")
     fi
-    if ! bun "$feedback_cli" "${ir_args[@]}" > /dev/null; then
+    if ir_out="$(bun "$feedback_cli" "${ir_args[@]}")"; then
+      ir_summary="$(bun -e 'const o = JSON.parse(process.argv[1]); if (o.action === "skipped") console.log("skipped (" + String(o.reason || "unknown") + ")"); else console.log([o.action || "noop", "created=" + (o.created ?? 0), "updated=" + (o.updated ?? 0), "unchanged=" + (o.unchanged ?? 0), "resolved=" + (o.resolved ?? 0), "marked=" + (o.markedResolved ?? 0), "skipped=" + (o.resolveSkipped ?? 0)].join(" "));' "$ir_out" 2> /dev/null || true)"
+      if [ -n "${ir_summary:-}" ]; then echo "docs-drift inline review: ${ir_summary}"; fi
+    else
       echo "::warning title=docs-drift::Couldn't sync inline review comments. Grant pull-requests: write or set inline-comments: false."
     fi
   fi
