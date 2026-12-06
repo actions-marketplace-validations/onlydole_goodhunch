@@ -287,7 +287,7 @@ describe("trusted docs-drift diff helper", () => {
 
   test("the deterministic action builds its diff with the trusted helper", () => {
     const action = readFileSync(join(ACTION, "..", "check.sh"), "utf8");
-    expect(action).toContain('"$tool/.github/scripts/docs-drift-diff.sh" "$checkout" "$base_sha" "$head_sha"');
+    expect(action).toContain('"$tool/.github/scripts/docs-drift-diff.sh" "$checkout" "$base_sha" "$analysis_head"');
     expect(action).toContain('--diff "$out/pr.diff"');
     expect(action).not.toContain("--base=");
   });

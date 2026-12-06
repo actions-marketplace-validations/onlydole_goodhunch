@@ -1,19 +1,18 @@
 # Adopt the goodhunch tools in your repository
 
-This guide adds docs-drift, sec-triage, and supply-chain to any open source repository on github.com. docs-drift takes two short workflow files, and the other tools take one each. You don't copy any tool code, because every workflow calls an action or a reusable workflow from `onlydole/goodhunch` at a commit you pin.
+This guide adds docs-drift, sec-triage, and supply-chain to any open source repository on github.com. You can drop any tool into an existing workflow as a composite GitHub Action, or use the SHA-pinned reusable workflows when you want multi-job secret isolation for public fork pull requests. You don't install a GitHub App and you don't copy tool code, because every workflow calls `onlydole/goodhunch` at a commit you pin.
 
-| Tool | You add | It calls | Needs the key |
+| Tool | Drop-in GitHub Action | Fork-isolated reusable workflow | Needs the key |
 | --- | --- | --- | --- |
-| docs-drift, stage 1 | `.github/workflows/docs-drift.yml` | `actions/docs-drift-deterministic` | No |
-| docs-drift, stage 2 | `.github/workflows/docs-drift-jev.yml` | `reusable-docs-drift-jev.yml` | Yes |
-| sec-triage | `.github/workflows/sec-triage.yml` | `reusable-sec-triage.yml` | Yes |
-| supply-chain | `.github/workflows/supply-chain.yml` | `reusable-supply-chain.yml` | Yes |
+| docs-drift | `onlydole/goodhunch` (or `actions/docs-drift-deterministic`) | `reusable-docs-drift-jev.yml` | Optional for stage 1, Yes for Jev |
+| sec-triage | `actions/sec-triage` | `reusable-sec-triage.yml` | Yes (fails closed without it) |
+| supply-chain | `actions/supply-chain` | `reusable-supply-chain.yml` | Yes (fails closed without it) |
 
-None of these workflows posts model-generated prose. The workflows write job summaries, labels, check runs, annotations, and an opt-in pull request comment from fixed templates.
+None of these workflows posts model-generated prose. The actions and workflows write commit statuses, named check runs with annotations, job summaries, labels, opt-in deduplicated inline PR review comments that auto-resolve when fixed, and an opt-in sticky pull request comment from fixed templates.
 
 ## Before you start
 
-Every snippet below pins GoodHunch to the full 40-character commit SHA for `v1.0.0`, with the release version in a comment. To verify or upgrade to a newer release, look up the commit of the tag you want to run.
+Published targets below pin the full 40-character commit SHA for `v1.0.0`, with the release version in a comment. The two new sub-path actions (`actions/supply-chain` and `actions/sec-triage`) and the expanded feedback and Jev options ship in `v1.1.0`, so those new targets use an all-zero placeholder SHA until `v1.1.0` is cut. To verify or upgrade to a newer release, look up the commit of the tag you want to run.
 
 ```sh
 git ls-remote https://github.com/onlydole/goodhunch 'refs/tags/v1.0.0^{}' refs/tags/v1.0.0
@@ -21,18 +20,29 @@ git ls-remote https://github.com/onlydole/goodhunch 'refs/tags/v1.0.0^{}' refs/t
 
 The line that ends in `^{}` is the commit of an annotated tag. A lightweight tag prints one line, and that line is the commit. Update the SHA in every snippet when you upgrade, and keep the version comment in step with it. A tag or a branch name can move, and a full SHA can't. The reusable workflows check out the tool from the same commit you pin, so one SHA pins both the workflow and the code that runs next to your key.
 
-These are every reference you can pin. The first is the GitHub Marketplace listing, which runs the same secretless docs-drift check as `actions/docs-drift-deterministic`.
+These are every reference you can pin. The first is the GitHub Marketplace listing, which runs secretless docs-drift in `v1.0.0` and adds optional Jev checks, commit statuses, named check runs, and inline review comments in `v1.1.0`.
 
 ```text
 uses: onlydole/goodhunch@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0
 uses: onlydole/goodhunch/actions/docs-drift-deterministic@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0
+uses: onlydole/goodhunch/actions/supply-chain@0000000000000000000000000000000000000000 # v1.1.0, placeholder SHA until release
+uses: onlydole/goodhunch/actions/sec-triage@0000000000000000000000000000000000000000 # v1.1.0, placeholder SHA until release
 uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0
 uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0
 uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0
 uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0
 ```
 
-The root action and the sub-path action take the same inputs and set the same outputs, so either line works as the last step of the docs-drift stage 1 workflow below. The reusable workflows aren't on the Marketplace, because GitHub lists only actions. Lockfiles and the organization SHA pinning policy don't cover a reusable workflow call either, so the full SHA in its `uses` line is the only pin it gets.
+In `v1.1.0`, the root action (`onlydole/goodhunch`) accepts every input of `actions/docs-drift-deterministic` plus optional `typesafe-api-key`, `fresh-captures`, `commit-status`, `status-context`, `check-run`, `check-name`, `inline-comments`, `sticky-comment`, and `github-token`. `actions/supply-chain` and `actions/sec-triage` let you drop those checks directly into any existing workflow step once `v1.1.0` ships. On public repositories, `actions/sec-triage` defaults to `step-summary: private` so full maintainer analysis stays on the runner (`summary_path` and `report_path`) and public job summaries show only the lane and a generic handoff. The reusable workflows aren't on the Marketplace, because GitHub lists only actions. Lockfiles and the organization SHA pinning policy don't cover a reusable workflow call either, so the full SHA in its `uses` line is the only pin it gets.
+
+### Feedback attribution without a GitHub App (v1.1.0)
+
+With `GITHUB_TOKEN`, GitHub always sets the actor of PR comments and check suites to `github-actions[bot]`. GoodHunch works around that cleanly without requiring you to install a GitHub App.
+
+- **Commit status.** Sets a dedicated context (`goodhunch/docs-drift` or `goodhunch/supply-chain`) and a 140-character result summary directly in the pull request merge box, linked to the check run or run summary. Needs `statuses: write`. In `auto` mode, read-only fork tokens skip it cleanly.
+- **Named check run.** Publishes `GoodHunch / docs-drift` or `GoodHunch / supply-chain` in the Checks tab with the rich Markdown summary and up to 150 batched annotations. Needs `checks: write`. In `auto` mode, read-only fork tokens skip it cleanly.
+- **Inline review comments.** Opt in with `inline-comments: true` on the composite actions or `inline_comments: true` on the reusable workflows. Comments carry a fixed `GoodHunch` header, anchor only to lines inside the PR diff (including 1-click GitHub suggestions when a PR renames a linked file or image), edit in place when scores change, and auto-resolve through GraphQL once fixed. Needs `pull-requests: write`.
+- **Custom bot token.** Pass `github-token` with a fine-grained token or bot account PAT if you want a custom avatar on comments and statuses.
 
 The reusable workflows read `job.workflow_repository` and `job.workflow_sha`. Those properties exist on github.com with runner 2.334.0 or later, and GitHub Enterprise Server doesn't have them. GitHub-hosted runners work as they are.
 
@@ -101,6 +111,7 @@ The `contents: write` grant lets the keyless `publish` job commit those images t
 | `fail_on` | `never` | When the check run concludes as a failure. The values are `never`, `error`, and `flag`. |
 | `exclude` | empty | One repo-relative path to ignore, such as a fixtures directory. |
 | `sticky_comment` | `false` | Keeps one comment on the pull request with the same summary as the check run, edited in place on every run. |
+| `inline_comments` | `false` | Unreleased (`v1.1.0` only, not present at the `v1.0.0` SHA above). Posts deduplicated, fixed-template inline PR review comments on diff lines and auto-resolves fixed threads. |
 | `image_hosting` | `auto` | `auto` hosts screenshots on a run ref in a public repository and uploads a focus card artifact in a private one. `none` turns both off. |
 
 The optional `attach_token` secret lets the sticky comment upload its focus cards as GitHub attachments, which shows them inline in a private repository. The comment then comes from that token's owner. The [docs-drift README](../packages/docs-drift/README.md#what-the-pull-request-shows) explains what the token grants and how to delete old run refs on a schedule.
@@ -178,6 +189,7 @@ The job summary shows the decision, the rules that fired with links to the lines
 | `timeout_ms` | tool default | The Jev request timeout in milliseconds. |
 | `environment` | empty | An environment that holds the key. Empty uses the secret you pass. When set, an environment secret of the same name overrides the secret you pass. |
 | `sticky_comment` | `false` | Keeps one comment on the pull request with the gate's summary, edited in place on every run. |
+| `inline_comments` | `false` | Unreleased (`v1.1.0` only, not present at the `v1.0.0` SHA above). Posts deduplicated, fixed-template inline PR review comments on flagged diff lines and auto-resolves fixed threads. |
 
 GitHub reads the caller file from the pull request's merge commit, so a pull request that edits it can change the check. Give `.github/workflows/supply-chain.yml` a code owner and require code owner review. The [supply-chain guide](../packages/supply-chain/docs/how-it-works.md) covers the approval rules.
 

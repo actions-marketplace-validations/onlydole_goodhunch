@@ -128,7 +128,7 @@ Set the repository variable `SUPPLY_CHAIN_STICKY_COMMENT` to `true`, or pass `st
 
 ## CLI reference
 
-`bun packages/supply-chain/src/cli.ts <command>` takes `gate`, `replay`, `bumps`, `package-diff`, `smoke`, and `render`. `--help` prints every option.
+`bun packages/supply-chain/src/cli.ts <command>` takes `gate`, `replay`, `bumps`, `diff-bumps`, `package-diff`, `smoke`, and `render`. `--help` prints every option.
 
 | Flag | Commands | Effect |
 | --- | --- | --- |
@@ -148,6 +148,11 @@ Set the repository variable `SUPPLY_CHAIN_STICKY_COMMENT` to `true`, or pass `st
 | `--incomplete <tag>` | gate | Record an input the caller couldn't collect, floors at `human-review` |
 | `--json <path>` | gate, replay | Write the JSON report, print Markdown to stdout |
 | `--summary <path>` | gate | Append the rich summary, `$GITHUB_STEP_SUMMARY` by default |
+| `--check-run <path>` | gate, render | Write the Checks API check run payload as JSON |
+| `--status-json <path>` | gate, render | Write the Commit Status `state` and 140-character `description` as JSON |
+| `--inline-review <path>` | gate, render | Write diff-anchored inline pull request review comments as JSON |
+| `--concurrency <n>` | diff-bumps | Parallel package workers for `diff-bumps`, default 6 |
+| `--gaps <path>` | diff-bumps | Write any tarball collection or integrity gaps from `diff-bumps` |
 | `--repo-slug`, `--run-id`, `--number`, `--server` | gate, render | Run context for the summary's links and marker |
 | `--report <path>` / `--out <path>` | render | Render the rich summary from a saved gate report |
 | `--fixtures <dir>` / `--markdown` | replay | Fixture directory with `manifest.json`, and print Markdown instead of JSON |

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,8 +32,20 @@ function pinnable(): string[] {
   return [".", ...actions, ...workflows].sort();
 }
 
+function targetFile(target: string): string {
+  if (target === ".") return "action.yml";
+  if (target.startsWith("actions/")) return `${target}/action.yml`;
+  return target;
+}
+
+function hasGitCommit(sha: string): boolean {
+  return spawnSync("git", ["-C", ROOT, "cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" }).status === 0;
+}
+
 describe("pinned GoodHunch uses lines in the docs", () => {
   const all = DOCS.flatMap(references);
+  const released = all.filter((r) => r.ref !== PLACEHOLDER);
+  const unreleased = all.filter((r) => r.ref === PLACEHOLDER);
 
   test("the docs pin GoodHunch somewhere", () => {
     expect(all.length).toBeGreaterThan(10);
@@ -46,8 +59,23 @@ describe("pinned GoodHunch uses lines in the docs", () => {
     }
   });
 
-  test("every reference names the same SHA and version, so one swap updates them all", () => {
-    expect(new Set(all.map((r) => `${r.ref} ${r.comment}`)).size).toBe(1);
+  test("released references share one SHA and unreleased placeholders share one comment, so one swap updates them all", () => {
+    if (released.length > 0) expect(new Set(released.map((r) => `${r.ref} ${r.comment}`)).size).toBe(1);
+    if (unreleased.length > 0) expect(new Set(unreleased.map((r) => `${r.ref} ${r.comment}`)).size).toBe(1);
+  });
+
+  test("every released reference actually exists at its pinned commit", () => {
+    for (const r of released) {
+      if (!hasGitCommit(r.ref)) {
+        if (process.env.GITHUB_ACTIONS === "true") {
+          throw new Error(`Pinned release commit ${r.ref} is missing in CI checkout; check out with fetch-depth 0.`);
+        }
+        continue;
+      }
+      const entry = `${r.ref}:${targetFile(r.target)}`;
+      const exists = spawnSync("git", ["-C", ROOT, "cat-file", "-e", entry], { stdio: "ignore" }).status === 0;
+      expect({ path: r.path, target: r.target, entry, exists }).toEqual({ path: r.path, target: r.target, entry, exists: true });
+    }
   });
 
   test("every reference points at something a caller can pin", () => {

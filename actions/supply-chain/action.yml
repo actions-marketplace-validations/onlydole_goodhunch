@@ -1,0 +1,148 @@
+# supply-chain behavioral dependency gate as a drop-in GitHub Action.
+#
+# Gates Dependabot, Renovate, and GitHub Action bumps on their verified behavioral diff. Runs on
+# pull_request and pull_request_review (never pull_request_target). Nothing from the pull request
+# is installed or executed, because everything runs from this action's pinned download at
+# github.action_path.
+#
+# When your workflow grants statuses: write, checks: write, or pull-requests: write, the action
+# posts a Commit Status (goodhunch/supply-chain), a named Check Run (GoodHunch / supply-chain),
+# and opt-in deduplicated inline PR review comments or a sticky summary comment, with no GitHub
+# App to install. Permission errors on read-only tokens skip cleanly in auto mode.
+#
+# For multi-job permission separation or strict SHA pinning via workflow_call, use
+# .github/workflows/reusable-supply-chain.yml instead.
+
+name: supply-chain dependency gate
+description: Gate Dependabot, Renovate, and GitHub Action bumps on their verified behavioral diff with commit statuses and inline review comments.
+author: onlydole
+
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  repo:
+    description: Path to the checked out pull request repository, relative to the workspace.
+    required: false
+    default: .
+  typesafe-api-key:
+    description: TypeSafe AI API key for Jev behavioral scoring. Without it, the gate fails closed to human-review.
+    required: false
+    default: ""
+  bot-logins:
+    description: Pull request author logins the gate applies to, separated by commas.
+    required: false
+    default: dependabot[bot],renovate[bot]
+  maintainers:
+    description: Logins that count as maintainers besides the repository owner, separated by commas.
+    required: false
+    default: ""
+  low:
+    description: Clear threshold from 0 to 1. Empty keeps the tool default.
+    required: false
+    default: ""
+  high:
+    description: Flag threshold from 0 to 1. Empty keeps the tool default.
+    required: false
+    default: ""
+  timeout-ms:
+    description: Jev request timeout in milliseconds, from 1000 to 600000. Empty keeps the tool default.
+    required: false
+    default: ""
+  github-token:
+    description: >-
+      Token used to read reviews, verify GitHub Action provenance, and post optional commit status,
+      check run, inline comments, and sticky comment. Defaults to github.token.
+    required: false
+    default: ${{ github.token }}
+  commit-status:
+    description: >-
+      Publish a GitHub Commit Status (goodhunch/supply-chain) on the PR head. Use auto (default),
+      true, or false.
+    required: false
+    default: auto
+  status-context:
+    description: Context label for the GitHub Commit Status.
+    required: false
+    default: goodhunch/supply-chain
+  check-run:
+    description: >-
+      Publish a named GitHub Check Run with rich summary and structured annotations. Use auto
+      (default), true, or false.
+    required: false
+    default: auto
+  check-name:
+    description: Display name for the GitHub Check Run.
+    required: false
+    default: GoodHunch / supply-chain
+  inline-comments:
+    description: >-
+      Post deduplicated, fixed-template inline PR review comments on flagged diff lines and
+      auto-resolve fixed threads. Needs pull-requests: write. Off by default.
+    required: false
+    default: "false"
+  sticky-comment:
+    description: >-
+      Keep one fixed-template GoodHunch summary comment on the pull request, edited in place.
+      Needs pull-requests: write. Off by default.
+    required: false
+    default: "false"
+  bun-version:
+    description: Bun version that runs the tool.
+    required: false
+    default: 1.4.4
+
+outputs:
+  decision:
+    description: auto-merge-safe, human-review, block-and-escalate, unknown, or not-gated for other authors.
+    value: ${{ steps.gate.outputs.decision }}
+  report_path:
+    description: Absolute path of the JSON gate report, or empty for not-gated pull requests.
+    value: ${{ steps.gate.outputs.report_path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Install the pinned tool without lifecycle scripts
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH/../.."
+        if [ ! -d node_modules/@typesafe-ai/sdk ] || [ ! -d node_modules/yaml ]; then
+          bun install --production --frozen-lockfile --ignore-scripts
+        fi
+
+    - name: Run supply-chain gate
+      id: gate
+      shell: bash
+      env:
+        REPO_DIR: ${{ inputs.repo }}
+        EVENT_NAME: ${{ github.event_name }}
+        PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        PR_TITLE: ${{ github.event.pull_request.title }}
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        BASE_REF: ${{ github.event.pull_request.base.ref }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        BOT_LOGINS: ${{ inputs.bot-logins }}
+        MAINTAINERS: ${{ inputs.maintainers }}
+        LOW: ${{ inputs.low }}
+        HIGH: ${{ inputs.high }}
+        TIMEOUT_MS: ${{ inputs.timeout-ms }}
+        TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        CUSTOM_TOKEN: ${{ inputs.github-token != github.token }}
+        COMMIT_STATUS: ${{ inputs.commit-status }}
+        STATUS_CONTEXT: ${{ inputs.status-context }}
+        CHECK_RUN: ${{ inputs.check-run }}
+        CHECK_NAME: ${{ inputs.check-name }}
+        INLINE_COMMENTS: ${{ inputs.inline-comments }}
+        STICKY_COMMENT: ${{ inputs.sticky-comment }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

@@ -44,7 +44,7 @@ jobs:
           bun-version: 1.4.4
 
       - name: Install
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: bun install --production --frozen-lockfile --ignore-scripts
 
       - name: Run deterministic checks
         run: |

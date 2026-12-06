@@ -1,0 +1,100 @@
+# sec-triage security report router as a drop-in GitHub Action.
+#
+# Verifies cited paths, line numbers, symbols, and reproduction steps against the checked out
+# repository, then scores small code windows with Jev to assign one of three lanes:
+# fast-track-maintainer, request-repro-template, or escalate-deep-review.
+#
+# Fails closed. Any Jev error, timeout, or missing key labels the issue
+# sec-triage:escalate-deep-review and fails the step so a person reads the report. Maintainer
+# analysis stays on the runner by default on public repositories so workflow logs and step
+# summaries don't expose security report details, and it never posts to the issue.
+#
+# For multi-job permission separation with a protected default-branch environment, use
+# .github/workflows/reusable-sec-triage.yml instead.
+
+name: sec-triage security report router
+description: Verify security reports against real repository code and route them fail-closed into maintainer triage lanes.
+author: onlydole
+
+branding:
+  icon: alert-triangle
+  color: yellow
+
+inputs:
+  repo:
+    description: Path to the checked out repository, relative to the workspace.
+    required: false
+    default: .
+  typesafe-api-key:
+    description: TypeSafe AI API key for Jev triage. Without it, triage fails closed to escalate-deep-review.
+    required: false
+    default: ""
+  issue-number:
+    description: Issue number to triage. Defaults to the event's issue number.
+    required: false
+    default: ""
+  report-path:
+    description: Repo-relative path to a tracked Markdown or JSON report file to triage instead of an issue.
+    required: false
+    default: ""
+  post-comment:
+    description: Post the fixed reproduction-request template on the issue when the lane is request-repro-template.
+    required: false
+    default: "false"
+  step-summary:
+    description: How much to write to the workflow step summary (private, minimal, or full). Defaults to private, which writes the full maintainer summary only on private repositories and limits public runs to the lane and a generic handoff.
+    required: false
+    default: private
+  github-token:
+    description: Token used to read the issue, apply sec-triage labels, and optionally post the fixed reply template.
+    required: false
+    default: ${{ github.token }}
+  bun-version:
+    description: Bun version that runs the tool.
+    required: false
+    default: 1.4.4
+
+outputs:
+  lane:
+    description: The assigned triage lane (fast-track-maintainer, request-repro-template, or escalate-deep-review).
+    value: ${{ steps.triage.outputs.lane }}
+  report_path:
+    description: Absolute path of the structured JSON triage output.
+    value: ${{ steps.triage.outputs.report_path }}
+  summary_path:
+    description: Absolute path of the Markdown maintainer summary kept on the runner.
+    value: ${{ steps.triage.outputs.summary_path }}
+  reply_path:
+    description: Absolute path of the fixed-template reporter reply on the runner.
+    value: ${{ steps.triage.outputs.reply_path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Install the pinned tool without lifecycle scripts
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH/../.."
+        if [ ! -d node_modules/@typesafe-ai/sdk ]; then
+          bun install --production --frozen-lockfile --ignore-scripts
+        fi
+
+    - name: Run sec-triage
+      id: triage
+      shell: bash
+      env:
+        REPO_DIR: ${{ inputs.repo }}
+        TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
+        ISSUE_NUMBER: ${{ inputs.issue-number || github.event.issue.number }}
+        REPORT_PATH: ${{ inputs.report-path }}
+        POST_COMMENT: ${{ inputs.post-comment }}
+        STEP_SUMMARY: ${{ inputs.step-summary }}
+        REPO_PRIVATE: ${{ github.event.repository.private }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

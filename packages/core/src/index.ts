@@ -27,3 +27,4 @@ export * from "./shadow.ts";
 export * from "./xray.ts";
 export * from "./gfm.ts";
 export * from "./sticky-comment.ts";
+export * from "./github-feedback.ts";

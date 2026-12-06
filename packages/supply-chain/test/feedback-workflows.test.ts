@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { runGate } from "../src/gate.ts";
 import { loadFixtures } from "../src/replay.ts";
 import { createHeuristicStubRunner } from "../src/stub.ts";
+import { renderRichSummary } from "../src/summary.ts";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const WORKFLOWS = join(ROOT, ".github", "workflows");
@@ -43,6 +44,7 @@ describe("supply-chain sticky comment job", () => {
       expect(j.comment!.if).toContain(`needs.${analysis}.outputs.decision`);
       const text = JSON.stringify(j.comment);
       expect(text).not.toContain("TYPESAFE_API_KEY");
+      expect(text).not.toContain("bun install");
       const checkout = j.comment!.steps!.find((s) => String(s.uses).startsWith("actions/checkout@"))!;
       expect(checkout.with!["persist-credentials"]).toBe(false);
       expect(String(checkout.with!.ref)).not.toContain("head");
@@ -67,6 +69,10 @@ describe("supply-chain sticky comment job", () => {
     const temp = mkdtempSync(join(tmpdir(), "sc-comment-"));
     mkdirSync(join(temp, "report"));
     writeFileSync(join(temp, "report", "supply-chain-report.json"), JSON.stringify(report));
+    writeFileSync(
+      join(temp, "report", "supply-chain-summary.md"),
+      `${renderRichSummary(report, { repo: "o/r", runId: "1234567890", number: 42, headSha: HEAD })}\n`,
+    );
     const bin = join(temp, "bin");
     mkdirSync(bin);
     const log = join(temp, "gh.log");

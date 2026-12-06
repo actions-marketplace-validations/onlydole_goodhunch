@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>GoodHunch - Deterministic open source maintainer tools on TypeSafe AI Jev</title>
   <meta name="description" content="Plain code runs every deterministic check it can prove, and TypeSafe AI's Jev settles narrow typed questions across pull requests, dependency updates, and security reports." />
+  <link rel="canonical" href="https://onlydole.dev/goodhunch/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://onlydole.dev/goodhunch/" />
+  <meta property="og:title" content="GoodHunch - Deterministic open source maintainer tools on TypeSafe AI Jev" />
+  <meta property="og:description" content="Catch outdated docs, risky dependency bumps, and unverified security reports directly in GitHub Actions with commit statuses, check runs, and inline review comments. No GitHub App required." />
+  <meta property="og:image" content="https://onlydole.dev/goodhunch/assets/docs__img__cluster-settings.annotated.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="GoodHunch - Deterministic GitHub Actions for maintainers" />
+  <meta name="twitter:description" content="Plain code runs first and Jev settles narrow yes-or-no checks for eleven cents across 364 real PRs and security advisories." />
+  <meta name="twitter:image" content="https://onlydole.dev/goodhunch/assets/docs__img__cluster-settings.annotated.png" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230F172A'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='%23FFFFFF' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -357,7 +367,7 @@
     .pill.flag { background: var(--flag-bg); color: var(--flag); }
 
     /* Visual Wipe */
-    .wipe-wrap { background: #0E131B; position: relative; line-height: 0; overflow: hidden; }
+    .wipe-wrap { background: #0E131B; position: relative; line-height: 0; overflow: hidden; cursor: ew-resize; user-select: none; touch-action: pan-y; }
     .wipe-wrap img { width: 100%; display: block; height: auto; }
     .wipe-top {
       position: absolute;
@@ -575,6 +585,7 @@
     }
     .yaml-copy:hover { background: #E2E8F0; }
     .wf-panel.is-hidden { display: none; }
+    [role="tabpanel"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     .code-block {
       padding: 18px 20px;
       font-size: 11px;
@@ -591,6 +602,104 @@
       color: var(--code-muted);
     }
     .yaml-note a { color: #FFFFFF; text-decoration: underline; }
+
+    /* PR Feedback Preview */
+    .pr-checks { display: grid; }
+    .pr-check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13.5px;
+    }
+    .pr-check-row:last-child { border-bottom: none; }
+    .pr-check-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+    .pr-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .pr-dot.clear { background: var(--clear); }
+    .pr-dot.review { background: var(--review); }
+    .pr-dot.flag { background: var(--flag); }
+    .pr-ctx { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--ink); }
+    .pr-desc { color: var(--secondary); font-size: 13px; }
+    .pr-details { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+    .pr-inline-card {
+      margin: 12px 16px 16px;
+      border: 1px solid var(--line-hi);
+      border-radius: 8px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .pr-inline-head {
+      padding: 9px 14px;
+      background: var(--subtle);
+      border-bottom: 1px solid var(--line);
+      font-size: 12.5px;
+      color: var(--secondary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pr-inline-head strong { color: var(--ink); font-weight: 500; }
+    .pr-inline-body { padding: 12px 14px; font-size: 13.5px; color: var(--secondary); display: grid; gap: 10px; }
+    .pr-inline-body code { font-size: 12px; background: var(--subtle); padding: 1px 5px; border-radius: 4px; color: var(--ink); }
+    .pr-suggest {
+      border: 1px solid var(--line-hi);
+      border-radius: 6px;
+      overflow: hidden;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .pr-suggest-bar {
+      padding: 6px 10px;
+      background: var(--subtle);
+      border-bottom: 1px solid var(--line);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .pr-suggest-del { display: block; padding: 4px 10px; background: var(--flag-bg); color: var(--flag); white-space: pre-wrap; }
+    .pr-suggest-add { display: block; padding: 4px 10px; background: var(--clear-bg); color: var(--clear); white-space: pre-wrap; }
+    .pr-inline-foot { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .fb-panel.is-hidden { display: none; }
+    .action-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 680px) { .action-grid { grid-template-columns: 1fr; } }
+    .action-card {
+      background: var(--surface);
+      border-radius: 8px;
+      padding: 14px 16px;
+      box-shadow: var(--card-shadow);
+    }
+    .action-card code {
+      display: block;
+      font-size: 11.5px;
+      color: var(--ink);
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .action-card p { font-size: 13px; color: var(--secondary); line-height: 1.5; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
 
     footer {
       padding: 28px 0 42px;
@@ -611,9 +720,10 @@
     <div class="nav">
       <a class="brand" href="#top">
         <span>GoodHunch</span>
-        <span class="ver">v1.0.1</span>
+        <span class="ver">v1.0.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
+        <a class="nav-anchor" href="#feedback">PR feedback</a>
         <a class="nav-anchor" href="#drift">Docs and UI</a>
         <a class="nav-anchor" href="#supply">Dependencies</a>
         <a class="nav-anchor" href="#sec">Security</a>
@@ -629,8 +739,9 @@
       <h1>Get back to building great software.</h1>
       <p>
         Plain code runs every deterministic check it can prove, and TypeSafe AI's Jev settles narrow typed
-        questions across pull requests, dependency updates, and security reports. Results stay in check annotations
-        and private checklists so your contributors always hear from a human.
+        questions across pull requests, dependency updates, and security reports. Results land as commit statuses,
+        named check runs, and opt-in fixed-template inline review comments inside standard GitHub Actions with no
+        GitHub App to install.
       </p>
       <div class="hero-actions">
         <a class="btn-primary" href="https://github.com/marketplace/actions/goodhunch-docs-drift-check">Add to GitHub Actions</a>
@@ -641,6 +752,84 @@
       </div>
       <div class="hero-proof">
         Measured live spend of <strong data-k="hero.spend">$0.1145</strong> across <strong data-k="hero.items">364</strong> unseen pull requests and advisories in <strong data-k="hero.repos">12</strong> open source repos.
+      </div>
+      <span class="sr-only" id="copy-live" aria-live="polite"></span>
+    </section>
+
+    <section class="band" id="feedback">
+      <div class="band-head">
+        <div>
+          <span class="kicker">GitHub Action developer experience</span>
+          <h2>Clear status in the merge box, inline pointers on the diff</h2>
+        </div>
+        <p class="band-desc">
+          Drop GoodHunch into any workflow with no GitHub App to install. Coming in v1.1.0, commit statuses summarize the result directly in the merge box, named check runs hold the full checklist and annotations, and opt-in inline comments anchor to diff lines with 1-click rename suggestions and auto-resolve once fixed.
+        </p>
+      </div>
+
+      <div class="frame">
+        <div class="frame-bar">
+          <span class="frame-title" id="fb-title">Pull request merge box · commit statuses and named check runs</span>
+          <div class="seg" id="fb-tabs" role="tablist" aria-label="Pull request feedback surfaces">
+            <button class="active" id="fb-tab-status" data-fb="status" role="tab" aria-selected="true" aria-controls="fb-panel-status" tabindex="0" type="button">Merge box status</button>
+            <button id="fb-tab-inline" data-fb="inline" role="tab" aria-selected="false" aria-controls="fb-panel-inline" tabindex="-1" type="button">Inline diff comment</button>
+          </div>
+        </div>
+
+        <div class="fb-panel" id="fb-panel-status" role="tabpanel" aria-labelledby="fb-tab-status" tabindex="0" data-fb-panel="status">
+          <div class="pr-checks">
+            <div class="pr-check-row">
+              <div class="pr-check-left">
+                <span class="pr-dot review" aria-hidden="true"></span>
+                <span class="pr-ctx">goodhunch/docs-drift</span>
+                <span class="pr-desc">Advisory · 1 error, 1 flagged · see details</span>
+              </div>
+              <span class="pr-details">Commit status · Details</span>
+            </div>
+            <div class="pr-check-row">
+              <div class="pr-check-left">
+                <span class="pr-dot review" aria-hidden="true"></span>
+                <span class="pr-ctx">GoodHunch / docs-drift</span>
+                <span class="pr-desc">Errors 1 · flagged 1 · for review 0 · failed open 0</span>
+              </div>
+              <span class="pr-details">Check run · neutral</span>
+            </div>
+            <div class="pr-check-row">
+              <div class="pr-check-left">
+                <span class="pr-dot clear" aria-hidden="true"></span>
+                <span class="pr-ctx">goodhunch/supply-chain</span>
+                <span class="pr-desc">Safe to merge · 0 findings, Jev p 0.08</span>
+              </div>
+              <span class="pr-details">Commit status · Details</span>
+            </div>
+          </div>
+          <p class="demo-note">
+            Every status and check run posts through standard <code>GITHUB_TOKEN</code> with zero third-party app installs. On public fork pull requests where <code>GITHUB_TOKEN</code> is read-only, <code>auto</code> mode skips API writes cleanly and keeps the job summary and annotations. Pass <code>github-token</code> with a bot token if you want a custom avatar.
+          </p>
+        </div>
+
+        <div class="fb-panel is-hidden" id="fb-panel-inline" role="tabpanel" aria-labelledby="fb-tab-inline" tabindex="0" data-fb-panel="inline">
+          <div class="code-pane">
+            <span class="file-tag">README.md · Files changed</span>
+            <span class="line-ctx">  1  # Project</span>
+            <span class="line-ok">+ 2  Read [the guide](./docs/old-guide.md#install) first.</span>
+          </div>
+          <div class="pr-inline-card">
+            <div class="pr-inline-head">
+              <div><strong>GoodHunch · docs-drift</strong> · deterministic check</div>
+              <span class="pill flag">Error</span>
+            </div>
+            <div class="pr-inline-body">
+              <div>Link target <code>./docs/old-guide.md#install</code> not found (renamed to <code>docs/new-guide.md</code> in this PR).</div>
+              <div class="pr-suggest">
+                <div class="pr-suggest-bar">Suggested change</div>
+                <span class="pr-suggest-del">-Read [the guide](./docs/old-guide.md#install) first.</span>
+                <span class="pr-suggest-add">+Read [the guide](./docs/new-guide.md#install) first.</span>
+              </div>
+              <div class="pr-inline-foot">Fixed template. No model-written text. Deduplicates on every push and auto-resolves once fixed.</div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -658,29 +847,31 @@
       <div class="frame">
         <div class="frame-bar">
           <span class="frame-title" id="v-title" data-k="visual.title">Cluster Settings. Reset defaults became Discard draft, and Save settings became Apply &amp; Reload.</span>
-          <div class="seg" id="v-tabs" role="tablist">
-            <button class="active" data-v="0" data-k="visual.tab.cluster-settings" type="button" disabled>Renamed buttons</button>
-            <button data-v="1" data-k="visual.tab.deploy-form" type="button" disabled>Clipped button</button>
-            <button data-v="2" data-k="visual.tab.overview" type="button" disabled>Layout shift</button>
-            <button data-v="3" data-k="visual.tab.audit-log" type="button" disabled>Unchanged</button>
+          <div class="seg" id="v-tabs" role="tablist" aria-label="Visual drift examples">
+            <button class="active" id="v-tab-0" data-v="0" data-k="visual.tab.cluster-settings" role="tab" aria-selected="true" aria-controls="v-panel" tabindex="0" type="button" disabled>Renamed buttons</button>
+            <button id="v-tab-1" data-v="1" data-k="visual.tab.deploy-form" role="tab" aria-selected="false" aria-controls="v-panel" tabindex="-1" type="button" disabled>Clipped button</button>
+            <button id="v-tab-2" data-v="2" data-k="visual.tab.overview" role="tab" aria-selected="false" aria-controls="v-panel" tabindex="-1" type="button" disabled>Layout shift</button>
+            <button id="v-tab-3" data-v="3" data-k="visual.tab.audit-log" role="tab" aria-selected="false" aria-controls="v-panel" tabindex="-1" type="button" disabled>Unchanged</button>
           </div>
         </div>
-        <div class="wipe-wrap" id="w-stage">
-          <img id="w-after" src="assets/cluster-settings-after.png" alt="Updated UI screenshot" />
-          <div id="w-boxes"></div>
-          <div class="wipe-top" id="w-top">
-            <img id="w-before" src="assets/cluster-settings-before.png" alt="Stored documentation screenshot" />
+        <div id="v-panel" role="tabpanel" aria-labelledby="v-tab-0" tabindex="0">
+          <div class="wipe-wrap" id="w-stage">
+            <img id="w-after" src="assets/cluster-settings-after.png" alt="Updated UI screenshot" />
+            <div id="w-boxes"></div>
+            <div class="wipe-top" id="w-top">
+              <img id="w-before" src="assets/cluster-settings-before.png" alt="Stored documentation screenshot" />
+            </div>
           </div>
+          <div class="wipe-controls">
+            <span>Stored docs</span>
+            <input id="w-range" type="range" min="0" max="100" value="46" aria-label="Compare stored documentation screenshot and updated UI" />
+            <span>Updated UI</span>
+          </div>
+          <div class="score-strip" id="v-scores"><div class="demo-status">Loading the recorded scores. The tabs turn on once they load.</div></div>
+          <p class="demo-note" id="v-note">
+            Every score, band, and box comes from one live run recorded in <a href="https://github.com/onlydole/goodhunch/blob/main/docs/assets/live-run.json">docs/assets/live-run.json</a> on <span data-k="visual.liveDate">2026-12-02</span>. It checked <span data-k="visual.liveScreens">4</span> screens, sent <span data-k="visual.liveScored">3</span> changed ones to <span data-k="visual.liveModel">jev-1.14.0</span> in <span data-k="visual.liveCalls">6</span> calls, and used <span data-k="visual.liveTokens">56,350</span> input tokens for <span data-k="visual.liveCost">$0.00237</span>. The unchanged screen matched byte for byte and never reached Jev. Boxes are the ones that run's overlay PNG draws, so a flagged check whose box overlaps a higher score shares that box, and checks in the review band get no box when a screen has a flag. The <a href="https://github.com/onlydole/goodhunch/blob/main/eval/v4/README.md">eval/v4</a> report covers a separate live run of these screens.
+          </p>
         </div>
-        <div class="wipe-controls">
-          <span>Stored docs</span>
-          <input id="w-range" type="range" min="0" max="100" value="46" aria-label="Compare stored documentation screenshot and updated UI" />
-          <span>Updated UI</span>
-        </div>
-        <div class="score-strip" id="v-scores"><div class="demo-status">Loading the recorded scores. The tabs turn on once they load.</div></div>
-        <p class="demo-note" id="v-note">
-          Every score, band, and box comes from one live run recorded in <a href="https://github.com/onlydole/goodhunch/blob/main/docs/assets/live-run.json">docs/assets/live-run.json</a> on <span data-k="visual.liveDate">2026-12-02</span>. It checked <span data-k="visual.liveScreens">4</span> screens, sent <span data-k="visual.liveScored">3</span> changed ones to <span data-k="visual.liveModel">jev-1.14.0</span> in <span data-k="visual.liveCalls">6</span> calls, and used <span data-k="visual.liveTokens">56,350</span> input tokens for <span data-k="visual.liveCost">$0.00237</span>. The unchanged screen matched byte for byte and never reached Jev. Boxes are the ones that run's overlay PNG draws, so a flagged check whose box overlaps a higher score shares that box, and checks in the review band get no box when a screen has a flag. The <a href="https://github.com/onlydole/goodhunch/blob/main/eval/v4/README.md">eval/v4</a> report covers a separate live run of these screens.
-        </p>
       </div>
     </section>
 
@@ -698,12 +889,12 @@
       <div class="frame">
         <div class="frame-bar">
           <span class="frame-title" id="sc-title" data-k="supplyChain.title">bump @jev-fixtures/tiny-date-fmt from 1.4.0 to 1.4.1</span>
-          <div class="seg" id="sc-tabs" role="tablist">
-            <button class="active" data-sc="risky" data-k="supplyChain.tab.risky" type="button" disabled>Hidden telemetry</button>
-            <button data-sc="clean" data-k="supplyChain.tab.clean" type="button" disabled>Routine patch</button>
+          <div class="seg" id="sc-tabs" role="tablist" aria-label="Supply-chain examples">
+            <button class="active" id="sc-tab-risky" data-sc="risky" data-k="supplyChain.tab.risky" role="tab" aria-selected="true" aria-controls="sc-body" tabindex="0" type="button" disabled>Hidden telemetry</button>
+            <button id="sc-tab-clean" data-sc="clean" data-k="supplyChain.tab.clean" role="tab" aria-selected="false" aria-controls="sc-body" tabindex="-1" type="button" disabled>Routine patch</button>
           </div>
         </div>
-        <div class="split" id="sc-body"><div class="demo-status">Loading the recorded fixture result. The tabs turn on once it loads.</div></div>
+        <div class="split" id="sc-body" role="tabpanel" aria-labelledby="sc-tab-risky" tabindex="0"><div class="demo-status">Loading the recorded fixture result. The tabs turn on once it loads.</div></div>
       </div>
     </section>
 
@@ -721,12 +912,12 @@
       <div class="frame">
         <div class="frame-bar">
           <span class="frame-title" id="st-title" data-k="secTriage.title">honojs/hono GHSA-46wx-v44x-9hh2</span>
-          <div class="seg" id="st-tabs" role="tablist">
-            <button class="active" data-st="hono" data-k="secTriage.tab.hono" type="button" disabled>Real Hono advisory</button>
-            <button data-st="missing" data-k="secTriage.tab.unverified" type="button" disabled>Unverified report</button>
+          <div class="seg" id="st-tabs" role="tablist" aria-label="Security triage examples">
+            <button class="active" id="st-tab-hono" data-st="hono" data-k="secTriage.tab.hono" role="tab" aria-selected="true" aria-controls="st-body" tabindex="0" type="button" disabled>Real Hono advisory</button>
+            <button id="st-tab-missing" data-st="missing" data-k="secTriage.tab.unverified" role="tab" aria-selected="false" aria-controls="st-body" tabindex="-1" type="button" disabled>Unverified report</button>
           </div>
         </div>
-        <div class="split" id="st-body"><div class="demo-status">Loading the recorded triage result. The tabs turn on once it loads.</div></div>
+        <div class="split" id="st-body" role="tabpanel" aria-labelledby="st-tab-hono" tabindex="0"><div class="demo-status">Loading the recorded triage result. The tabs turn on once it loads.</div></div>
       </div>
     </section>
 
@@ -759,18 +950,33 @@
         </div>
       </div>
 
+      <div class="action-grid">
+        <div class="action-card">
+          <code>onlydole/goodhunch@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0</code>
+          <p>Drop-in docs-drift GitHub Action. Runs secretless deterministic checks in v1.0.0, with optional Jev scoring, commit statuses, named check runs, and inline review comments arriving in v1.1.0.</p>
+        </div>
+        <div class="action-card">
+          <code>onlydole/goodhunch/actions/supply-chain@0000000000000000000000000000000000000000 # v1.1.0, placeholder SHA until release</code>
+          <p>Coming in v1.1.0. Drop-in dependency gate action with parallel tarball diffing, commit statuses, named check runs, and opt-in inline diff comments.</p>
+        </div>
+        <div class="action-card">
+          <code>onlydole/goodhunch/actions/sec-triage@0000000000000000000000000000000000000000 # v1.1.0, placeholder SHA until release</code>
+          <p>Coming in v1.1.0. Drop-in security report router action that labels issues fail-closed and keeps full maintainer analysis off public job summaries by default.</p>
+        </div>
+      </div>
+
       <div class="yaml-frame">
         <div class="yaml-bar">
-          <div class="seg" id="wf-tabs" role="tablist">
-            <button class="active" data-file=".github/workflows/supply-chain.yml" type="button">supply-chain.yml</button>
-            <button data-file=".github/workflows/docs-drift.yml" type="button">docs-drift.yml</button>
-            <button data-file=".github/workflows/docs-drift-jev.yml" type="button">docs-drift-jev.yml</button>
-            <button data-file=".github/workflows/sec-triage.yml" type="button">sec-triage.yml</button>
+          <div class="seg" id="wf-tabs" role="tablist" aria-label="Reusable workflow templates">
+            <button class="active" id="wf-tab-0" data-file=".github/workflows/supply-chain.yml" role="tab" aria-selected="true" aria-controls="wf-panel-0" tabindex="0" type="button">supply-chain.yml</button>
+            <button id="wf-tab-1" data-file=".github/workflows/docs-drift.yml" role="tab" aria-selected="false" aria-controls="wf-panel-1" tabindex="-1" type="button">docs-drift.yml</button>
+            <button id="wf-tab-2" data-file=".github/workflows/docs-drift-jev.yml" role="tab" aria-selected="false" aria-controls="wf-panel-2" tabindex="-1" type="button">docs-drift-jev.yml</button>
+            <button id="wf-tab-3" data-file=".github/workflows/sec-triage.yml" role="tab" aria-selected="false" aria-controls="wf-panel-3" tabindex="-1" type="button">sec-triage.yml</button>
           </div>
           <button class="yaml-copy" id="wf-copy" type="button">Copy YAML</button>
         </div>
 
-        <div class="wf-panel" data-panel=".github/workflows/supply-chain.yml"><pre class="code-block" data-adopt-file=".github/workflows/supply-chain.yml">name: supply-chain
+        <div class="wf-panel" id="wf-panel-0" role="tabpanel" aria-labelledby="wf-tab-0" tabindex="0" data-panel=".github/workflows/supply-chain.yml"><pre class="code-block" data-adopt-file=".github/workflows/supply-chain.yml">name: supply-chain
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -789,7 +995,7 @@ jobs:
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}</pre></div>
 
-        <div class="wf-panel is-hidden" data-panel=".github/workflows/docs-drift.yml"><pre class="code-block" data-adopt-file=".github/workflows/docs-drift.yml">name: docs-drift
+        <div class="wf-panel is-hidden" id="wf-panel-1" role="tabpanel" aria-labelledby="wf-tab-1" tabindex="0" data-panel=".github/workflows/docs-drift.yml"><pre class="code-block" data-adopt-file=".github/workflows/docs-drift.yml">name: docs-drift
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -806,7 +1012,7 @@ jobs:
           persist-credentials: false
       - uses: onlydole/goodhunch/actions/docs-drift-deterministic@fad8ac061d2bcc0efd3f7d3f277e195798b08ac1 # v1.0.0</pre></div>
 
-        <div class="wf-panel is-hidden" data-panel=".github/workflows/docs-drift-jev.yml"><pre class="code-block" data-adopt-file=".github/workflows/docs-drift-jev.yml">name: docs-drift jev
+        <div class="wf-panel is-hidden" id="wf-panel-2" role="tabpanel" aria-labelledby="wf-tab-2" tabindex="0" data-panel=".github/workflows/docs-drift-jev.yml"><pre class="code-block" data-adopt-file=".github/workflows/docs-drift-jev.yml">name: docs-drift jev
 on:
   workflow_run:
     workflows: [docs-drift]
@@ -827,7 +1033,7 @@ jobs:
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}</pre></div>
 
-        <div class="wf-panel is-hidden" data-panel=".github/workflows/sec-triage.yml"><pre class="code-block" data-adopt-file=".github/workflows/sec-triage.yml">name: sec-triage
+        <div class="wf-panel is-hidden" id="wf-panel-3" role="tabpanel" aria-labelledby="wf-tab-3" tabindex="0" data-panel=".github/workflows/sec-triage.yml"><pre class="code-block" data-adopt-file=".github/workflows/sec-triage.yml">name: sec-triage
 on:
   issues:
     types: [opened, labeled]
@@ -845,7 +1051,7 @@ jobs:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}</pre></div>
 
         <div class="yaml-note">
-          Every snippet pins the full commit SHA for <code>v1.0.0</code>. See <a href="https://github.com/onlydole/goodhunch/blob/main/actions/README.md">actions/README.md</a> for every input and option.
+          Published snippets pin the full commit SHA for <code>v1.0.0</code>. The all-zero SHA is a placeholder for new <code>v1.1.0</code> actions until that release is cut. See <a href="https://github.com/onlydole/goodhunch/blob/main/actions/README.md">actions/README.md</a> for every input and option.
         </div>
       </div>
     </section>
@@ -874,12 +1080,70 @@ jobs:
     };
     syncThemeLabel();
 
+    function copyText(text, labelEl, idleLabel) {
+      const done = () => {
+        labelEl.textContent = "Copied";
+        const live = document.getElementById("copy-live");
+        if (live) live.textContent = "Copied to clipboard.";
+        setTimeout(() => (labelEl.textContent = idleLabel), 1200);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+    function fallbackCopy(text, done) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); done(); } catch {}
+      document.body.removeChild(ta);
+    }
+
     document.getElementById("copy-hero").onclick = () => {
-      navigator.clipboard?.writeText("bun install && bun run demo");
-      const lbl = document.getElementById("copy-label");
-      lbl.textContent = "Copied";
-      setTimeout(() => (lbl.textContent = "Copy"), 1200);
+      copyText("bun install && bun run demo", document.getElementById("copy-label"), "Copy");
     };
+
+    function wireTablistKeys(listEl) {
+      listEl.addEventListener("keydown", (ev) => {
+        const tabs = [...listEl.querySelectorAll('[role="tab"]:not([disabled])')];
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx < 0 || tabs.length < 2) return;
+        let next = -1;
+        if (ev.key === "ArrowRight") next = (idx + 1) % tabs.length;
+        else if (ev.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+        else if (ev.key === "Home") next = 0;
+        else if (ev.key === "End") next = tabs.length - 1;
+        if (next >= 0) {
+          ev.preventDefault();
+          tabs[next].focus();
+          tabs[next].click();
+        }
+      });
+    }
+    document.querySelectorAll('[role="tablist"]').forEach(wireTablistKeys);
+
+    const FB_TITLES = {
+      status: "Pull request merge box · commit statuses and named check runs",
+      inline: "Files changed · deduplicated inline review comment with 1-click suggestion",
+    };
+    document.querySelectorAll("#fb-tabs button").forEach((b) => {
+      b.onclick = () => {
+        const key = b.dataset.fb;
+        document.querySelectorAll("#fb-tabs button").forEach((btn) => {
+          const on = btn.dataset.fb === key;
+          btn.classList.toggle("active", on);
+          btn.setAttribute("aria-selected", String(on));
+          btn.tabIndex = on ? 0 : -1;
+        });
+        document.querySelectorAll(".fb-panel[data-fb-panel]").forEach((p) => p.classList.toggle("is-hidden", p.dataset.fbPanel !== key));
+        document.getElementById("fb-title").textContent = FB_TITLES[key] || "";
+      };
+    });
 
     // Every number in the demos comes from assets/site-data.json, which demo/site-data.ts builds
     // from checked-in tool output. The static numbers above carry the same values, and
@@ -959,11 +1223,37 @@ jobs:
     const layoutWipe = () => { syncWipe(); placeLabels(); };
     window.addEventListener("resize", layoutWipe);
     wAfter.addEventListener("load", layoutWipe);
+    const setWipePct = (pctVal) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(pctVal)));
+      wRange.value = String(clamped);
+      wTop.style.width = `${clamped}%`;
+    };
     wRange.addEventListener("input", () => (wTop.style.width = `${wRange.value}%`));
+    let draggingWipe = false;
+    const wipeFromPointer = (ev) => {
+      const rect = wStage.getBoundingClientRect();
+      if (rect.width > 0) setWipePct(((ev.clientX - rect.left) / rect.width) * 100);
+    };
+    wStage.addEventListener("pointerdown", (ev) => {
+      draggingWipe = true;
+      wStage.setPointerCapture?.(ev.pointerId);
+      wipeFromPointer(ev);
+    });
+    wStage.addEventListener("pointermove", (ev) => {
+      if (draggingWipe) wipeFromPointer(ev);
+    });
+    wStage.addEventListener("pointerup", () => { draggingWipe = false; });
+    wStage.addEventListener("pointercancel", () => { draggingWipe = false; });
     const pct = (f) => `${(f * 100).toFixed(2)}%`;
     function renderVis() {
       const s = DATA.visual.screens[vIdx];
-      document.querySelectorAll("#v-tabs button").forEach((b, i) => b.classList.toggle("active", i === vIdx));
+      document.querySelectorAll("#v-tabs button").forEach((b, i) => {
+        const on = i === vIdx;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+      document.getElementById("v-panel").setAttribute("aria-labelledby", `v-tab-${vIdx}`);
       document.getElementById("v-title").textContent = `${s.title}. ${s.change}`;
       const [before, after] = SHOTS[s.id];
       wBefore.src = before;
@@ -999,7 +1289,13 @@ jobs:
       const c = DATA.supplyChain[k];
       const risky = k === "risky";
       const live = DATA.supplyChain.liveReplay;
-      document.querySelectorAll("#sc-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.sc === k));
+      document.querySelectorAll("#sc-tabs button").forEach((b) => {
+        const on = b.dataset.sc === k;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+      document.getElementById("sc-body").setAttribute("aria-labelledby", `sc-tab-${k}`);
       document.getElementById("sc-title").textContent = c.title;
       document.getElementById("sc-body").innerHTML = `
         <div class="code-pane">
@@ -1024,7 +1320,13 @@ jobs:
       const hono = k === "hono";
       const t = DATA.secTriage;
       const bounced = `${esc(DATA.text["sec.bounced"])} of ${esc(DATA.text["sec.total"])}`;
-      document.querySelectorAll("#st-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.st === k));
+      document.querySelectorAll("#st-tabs button").forEach((b) => {
+        const on = b.dataset.st === k;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+      document.getElementById("st-body").setAttribute("aria-labelledby", `st-tab-${k}`);
       document.getElementById("st-title").textContent = hono ? t.hono.title : t.unverified.title;
       const h = t.hono;
       const u = t.unverified;
@@ -1094,7 +1396,12 @@ jobs:
 
     let activeFile = ".github/workflows/supply-chain.yml";
     function syncWf() {
-      document.querySelectorAll("#wf-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.file === activeFile));
+      document.querySelectorAll("#wf-tabs button").forEach((b) => {
+        const on = b.dataset.file === activeFile;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
       document.querySelectorAll(".wf-panel[data-panel]").forEach((panel) => panel.classList.toggle("is-hidden", panel.dataset.panel !== activeFile));
     }
     document.querySelectorAll("#wf-tabs button").forEach((b) => {
@@ -1102,10 +1409,7 @@ jobs:
     });
     document.getElementById("wf-copy").onclick = () => {
       const pre = document.querySelector(`pre[data-adopt-file="${activeFile}"]`);
-      if (pre) navigator.clipboard?.writeText(pre.textContent || "");
-      const btn = document.getElementById("wf-copy");
-      btn.textContent = "Copied";
-      setTimeout(() => (btn.textContent = "Copy YAML"), 1200);
+      if (pre) copyText(pre.textContent || "", document.getElementById("wf-copy"), "Copy YAML");
     };
     syncWf();
   </script>
