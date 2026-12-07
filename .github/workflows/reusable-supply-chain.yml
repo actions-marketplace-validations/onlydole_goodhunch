@@ -77,6 +77,13 @@ on:
         required: false
         type: boolean
         default: false
+      inline_comments:
+        description: >-
+          Post deduplicated, fixed-template inline PR review comments on flagged diff lines and
+          auto-resolve fixed threads. Off by default.
+        required: false
+        type: boolean
+        default: false
     secrets:
       TYPESAFE_API_KEY:
         description: TypeSafe API key. Pass it by name. Without it the gate fails closed to human-review.
@@ -241,44 +248,12 @@ jobs:
           stop="$(openssl rand -hex 16)"
           echo "::stop-commands::${stop}"
           trap 'echo "::${stop}::"' EXIT
-          status=0
-          bun "$CLI" bumps --limit 25 --repo "$GITHUB_WORKSPACE/pr" \
+          # diff-bumps runs npm pack --ignore-scripts and verifies lockfile integrity in parallel.
+          bun "$CLI" diff-bumps --limit 25 --concurrency 6 --repo "$GITHUB_WORKSPACE/pr" \
             "--base-rev=$MERGE_BASE" "--head-rev=$HEAD_SHA" \
-            --diff "$RUNNER_TEMP/pr.diff" > "$RUNNER_TEMP/bumps.txt" || status=$?
-          if [ "$status" -eq 3 ]; then
-            echo "bumps-over-limit" >> "$RUNNER_TEMP/gaps.txt"
-          elif [ "$status" -ne 0 ]; then
+            --diff "$RUNNER_TEMP/pr.diff" --out "$RUNNER_TEMP/packages.diff" \
+            --evidence "$RUNNER_TEMP/evidence.jsonl" --gaps "$RUNNER_TEMP/gaps.txt" ||
             echo "bumps-failed" >> "$RUNNER_TEMP/gaps.txt"
-          fi
-          # npm pack downloads each exact tarball without running scripts. package-diff refuses
-          # any tarball whose bytes don't match the integrity the lockfile pins, then diffs the
-          # extracted bytes with git, so the diff is of the code that will install.
-          n=0
-          while read -r from to from_integrity to_integrity; do
-            n=$((n + 1))
-            name="${to%@*}"
-            work="$RUNNER_TEMP/pkg-$n"
-            mkdir -p "$work/old" "$work/new"
-            if ! npm pack --ignore-scripts --silent --pack-destination "$work/old" "$from" > /dev/null ||
-              ! npm pack --ignore-scripts --silent --pack-destination "$work/new" "$to" > /dev/null; then
-              echo "npm-pack:$to" >> "$RUNNER_TEMP/gaps.txt"
-              continue
-            fi
-            old_tgz="$(find "$work/old" -maxdepth 1 -name '*.tgz' | head -n 1)"
-            new_tgz="$(find "$work/new" -maxdepth 1 -name '*.tgz' | head -n 1)"
-            rc=0
-            bun "$CLI" package-diff --name "$name" \
-              "--from-version=${from##*@}" "--to-version=${to##*@}" \
-              --from-tarball "$old_tgz" --to-tarball "$new_tgz" \
-              "--from-integrity=$from_integrity" "--to-integrity=$to_integrity" \
-              --evidence "$RUNNER_TEMP/evidence.jsonl" \
-              >> "$RUNNER_TEMP/packages.diff" || rc=$?
-            if [ "$rc" -eq 3 ]; then
-              echo "integrity:$to" >> "$RUNNER_TEMP/gaps.txt"
-            elif [ "$rc" -ne 0 ]; then
-              echo "package-diff:$to" >> "$RUNNER_TEMP/gaps.txt"
-            fi
-          done < "$RUNNER_TEMP/bumps.txt"
 
       - name: Fetch pull request reviews
         if: steps.author.outputs.gated == 'true'
@@ -327,7 +302,8 @@ jobs:
           set -u
           report="$RUNNER_TEMP/supply-chain-report.json"
           annotations="$RUNNER_TEMP/supply-chain-annotations.txt"
-          rm -f "$report" "$annotations"
+          summary="$RUNNER_TEMP/supply-chain-summary.md"
+          rm -f "$report" "$annotations" "$summary"
           # PR metadata uses --flag=value so a title that starts with a dash stays a value.
           args=(
             --diff "$RUNNER_TEMP/pr.diff"
@@ -342,6 +318,8 @@ jobs:
             "--head-sha=$HEAD_SHA"
             "--maintainer=$MAINTAINERS_CSV"
             --json "$report"
+            --summary "$summary"
+            --inline-review "$RUNNER_TEMP/supply-chain-inline.json"
             --xray-on-risk
             --annotations-out "$annotations"
             "--title=$PR_TITLE"
@@ -367,6 +345,7 @@ jobs:
           bun "$CLI" gate "${args[@]}" 2>&1 || code=$?
           echo "::${stop}::"
           if [ -s "$annotations" ]; then cat "$annotations"; fi
+          if [ -s "$summary" ]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
           # The exit status and the report have to agree before the check can pass. Exit 0 only
           # counts with a report that says exit 0 and a passing decision, which is
           # auto-merge-safe, or human-review that a maintainer approval cleared. A missing
@@ -400,26 +379,29 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: supply-chain-report
-          path: ${{ runner.temp }}/supply-chain-report.json
+          path: |
+            ${{ runner.temp }}/supply-chain-report.json
+            ${{ runner.temp }}/supply-chain-summary.md
+            ${{ runner.temp }}/supply-chain-inline.json
           if-no-files-found: warn
           retention-days: 30
 
-  # One comment per pull request, found by a hidden marker and edited in place, with the same
-  # fixed template as the job summary. The gate job keeps its read-only token. This job holds no
+  # One comment per pull request, found by a hidden marker and edited in place, plus opt-in
+  # deduplicated inline review comments. The gate job keeps its read-only token. This job holds no
   # API key, never checks out the pull request, and renders only the gate's own report. A comment
   # failure warns and never changes the check.
   comment:
-    name: Update the sticky comment
+    name: Update PR comments
     needs: gate
     if: >-
       always() &&
-      inputs.sticky_comment &&
+      (inputs.sticky_comment || inputs.inline_comments) &&
       contains(fromJSON('["auto-merge-safe","human-review","block-and-escalate"]'), needs.gate.outputs.decision)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read # check out the tool in a private repository
-      pull-requests: write # create or edit this tool's one comment on the PR
+      pull-requests: write # create or edit this tool's comment and inline review on the PR
     steps:
       - name: Check out the pinned tool
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -433,10 +415,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Install tool dependencies without lifecycle scripts
-        working-directory: gate
-        run: bun install --frozen-lockfile --ignore-scripts
-
       - name: Download gate report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -444,20 +422,38 @@ jobs:
           path: ${{ runner.temp }}/report
 
       - name: Create or edit the comment
+        if: inputs.sticky_comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMENT: ${{ github.workspace }}/gate/packages/core/src/comment-cli.ts
+        run: |
+          set -u
+          body="$RUNNER_TEMP/report/supply-chain-summary.md"
+          if [ -s "$body" ] &&
+            bun "$COMMENT" --tool supply-chain --repo "$REPO" --number "$PR_NUMBER" --body-file "$body" --author "github-actions[bot]"; then
+            echo "Updated the supply-chain comment on #$PR_NUMBER." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=supply-chain::Couldn't create or edit the sticky comment. The check is unaffected."
+          fi
+
+      - name: Sync inline review comments
+        if: inputs.inline_comments
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CLI: ${{ github.workspace }}/gate/packages/supply-chain/src/cli.ts
-          COMMENT: ${{ github.workspace }}/gate/packages/core/src/comment-cli.ts
+          FEEDBACK: ${{ github.workspace }}/gate/packages/core/src/feedback-cli.ts
         run: |
           set -u
-          body="$RUNNER_TEMP/comment.md"
-          if bun "$CLI" render --report "$RUNNER_TEMP/report/supply-chain-report.json" --out "$body" \
-            "--repo-slug=$REPO" "--run-id=$GITHUB_RUN_ID" "--number=$PR_NUMBER" "--head-sha=$HEAD_SHA" &&
-            bun "$COMMENT" --tool supply-chain --repo "$REPO" --number "$PR_NUMBER" --body-file "$body" --author "github-actions[bot]"; then
-            echo "Updated the supply-chain comment on #$PR_NUMBER." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning title=supply-chain::Couldn't create or edit the sticky comment. The check is unaffected."
+          if [ -s "$RUNNER_TEMP/report/supply-chain-inline.json" ]; then
+            if bun "$FEEDBACK" inline-review --tool supply-chain --repo "$REPO" --number "$PR_NUMBER" \
+              --head-sha "$HEAD_SHA" --findings "$RUNNER_TEMP/report/supply-chain-inline.json" \
+              --author "github-actions[bot]" --best-effort; then
+              echo "Synced supply-chain inline review comments on #$PR_NUMBER." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning title=supply-chain::Couldn't sync inline review comments. The check is unaffected."
+            fi
           fi

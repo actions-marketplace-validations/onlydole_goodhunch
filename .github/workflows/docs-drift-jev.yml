@@ -429,7 +429,7 @@ jobs:
 
       - name: Install trusted dependencies
         working-directory: tool
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: bun install --production --frozen-lockfile --ignore-scripts
 
       # Raw URLs on a private repository need a sign-in, so the summary links one unzipped PNG of
       # every focus card instead.
@@ -462,6 +462,8 @@ jobs:
           VISIBILITY: ${{ github.event.repository.visibility }}
           FALLBACK_URL: ${{ steps.fallback.outputs.artifact-url }}
           STICKY: ${{ vars.DOCS_DRIFT_STICKY_COMMENT == 'true' }}
+          INLINE: ${{ vars.DOCS_DRIFT_INLINE_COMMENTS == 'true' }}
+          DIFF_FILE: ${{ runner.temp }}/now.diff
         run: |
           base_path=$(jq -rn --arg r "$BASE_REF" '$r | split("/") | map(@uri) | join("/")')
           pr_state() { gh api "repos/${REPO}/pulls/${NUMBER}" --jq '"\(.state) \(.draft) \(.head.sha) \(.base.ref)"'; }
@@ -525,7 +527,7 @@ jobs:
           fi
 
       - name: Upload the comment bodies
-        if: steps.publish.outputs.published == 'true' && vars.DOCS_DRIFT_STICKY_COMMENT == 'true'
+        if: steps.publish.outputs.published == 'true' && (vars.DOCS_DRIFT_STICKY_COMMENT == 'true' || vars.DOCS_DRIFT_INLINE_COMMENTS == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-drift-comment
@@ -533,17 +535,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  # Off unless DOCS_DRIFT_STICKY_COMMENT is true. Holds no API key and runs no PR code. It edits only
-  # the comment it made, found by its marker and author, and creates one when there is none.
+  # Off unless DOCS_DRIFT_STICKY_COMMENT or DOCS_DRIFT_INLINE_COMMENTS is true. Holds no API key
+  # and runs no PR code. Both CLIs use built-ins only, so no bun install is needed.
   comment:
-    name: Update the sticky comment
+    name: Update PR comments
     needs: [prepare, publish]
-    if: needs.publish.outputs.published == 'true' && vars.DOCS_DRIFT_STICKY_COMMENT == 'true'
+    if: needs.publish.outputs.published == 'true' && (vars.DOCS_DRIFT_STICKY_COMMENT == 'true' || vars.DOCS_DRIFT_INLINE_COMMENTS == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read # check out the tool in a private repository
-      pull-requests: write # create or edit this tool's one comment on the PR
+      pull-requests: write # create or edit this tool's comment and inline review on the PR
     steps:
       - name: Check out trusted tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -555,10 +557,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Install trusted dependencies
-        working-directory: tool
-        run: bun install --frozen-lockfile --ignore-scripts
-
       - name: Download the comment bodies
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -566,6 +564,7 @@ jobs:
           path: ${{ runner.temp }}/comment
 
       - name: Create or edit the comment
+        if: vars.DOCS_DRIFT_STICKY_COMMENT == 'true'
         working-directory: ${{ runner.temp }}/comment
         env:
           # GOODHUNCH_ATTACH_TOKEN is optional. It is a user token that can upload images with
@@ -586,3 +585,18 @@ jobs:
             args+=(--body-file comment.md --author "github-actions[bot]")
           fi
           bun "$CLI" "${args[@]}"
+
+      - name: Sync inline review comments
+        if: vars.DOCS_DRIFT_INLINE_COMMENTS == 'true'
+        working-directory: ${{ runner.temp }}/comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ needs.prepare.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          FEEDBACK: ${{ github.workspace }}/tool/packages/core/src/feedback-cli.ts
+        run: |
+          if [ -s inline-review.json ]; then
+            bun "$FEEDBACK" inline-review --tool docs-drift --repo "$REPO" --number "$NUMBER" \
+              --head-sha "$HEAD_SHA" --findings inline-review.json --author "github-actions[bot]" --best-effort
+          fi

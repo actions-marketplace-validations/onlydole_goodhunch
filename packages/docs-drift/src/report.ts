@@ -323,10 +323,16 @@ export interface CheckRunOutput {
  * the conclusion is `neutral` when anything needs a look or the scan was incomplete, and
  * `success` otherwise. It is never a failure.
  */
-export function renderCheckRun(report: DocsDriftReport, markdown = renderMarkdown(report), reportUrl: string | null = null): CheckRunOutput {
+export function renderCheckRun(
+  report: DocsDriftReport,
+  markdown = renderMarkdown(report),
+  reportUrl: string | null = null,
+  maxAnnotations = CHECK_RUN_MAX_ANNOTATIONS,
+): CheckRunOutput {
   const s = report.summary;
   const all = collectAnnotations(report);
-  const kept = all.slice(0, CHECK_RUN_MAX_ANNOTATIONS);
+  const limit = Math.max(1, Math.min(Math.floor(maxAnnotations), 150));
+  const kept = all.slice(0, limit);
   const overflow = all.length - kept.length;
   const note = overflow > 0 ? `\n${overflow} more annotations are in the JSON report artifact.\n` : "";
   const report_ = reportUrl === null ? "the JSON report" : `the [JSON report](${reportUrl})`;

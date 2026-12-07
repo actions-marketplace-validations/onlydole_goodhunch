@@ -130,11 +130,21 @@ export async function publishRunImages(options: {
   }
   if (files.size === 0) return null;
 
-  const tree: { path: string; mode: "100644"; type: "blob"; sha: string }[] = [];
-  for (const [name, data] of [...files.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    const blob = await api(gh, "POST", `repos/${repo}/git/blobs`, { content: Buffer.from(data).toString("base64"), encoding: "base64" });
-    tree.push({ path: name, mode: "100644", type: "blob", sha: sha(blob, `blob ${name}`) });
-  }
+  const sortedFiles = [...files.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const tree: ({ path: string; mode: "100644"; type: "blob"; sha: string } | undefined)[] = new Array(sortedFiles.length);
+  const concurrency = Math.min(6, sortedFiles.length);
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (true) {
+        const index = cursor++;
+        if (index >= sortedFiles.length) return;
+        const [name, data] = sortedFiles[index]!;
+        const blob = await api(gh, "POST", `repos/${repo}/git/blobs`, { content: Buffer.from(data).toString("base64"), encoding: "base64" });
+        tree[index] = { path: name, mode: "100644", type: "blob", sha: sha(blob, `blob ${name}`) };
+      }
+    }),
+  );
   const treeSha = sha(await api(gh, "POST", `repos/${repo}/git/trees`, { tree }), "tree");
   const commit = sha(
     await api(gh, "POST", `repos/${repo}/git/commits`, {

@@ -11,12 +11,13 @@
 # refs/goodhunch/runs/<RUN_ID> and embeds their raw.githubusercontent.com URLs. On a private one,
 # FALLBACK_URL links the focus cards artifact instead, because raw URLs need a sign-in there.
 #
-# With STICKY=true it also writes <out-dir>/comment, with comment.md for GITHUB_TOKEN,
-# comment-attach.md and attach.txt for a user token that uploads with gh pr comment --attach, and
-# the focus card PNGs that attach.txt names.
+# With STICKY=true or INLINE=true it also writes <out-dir>/comment, with comment.md for
+# GITHUB_TOKEN, comment-attach.md and attach.txt for a user token that uploads with
+# gh pr comment --attach, inline-review.json (when DIFF_FILE is provided), and the focus card
+# PNGs that attach.txt names.
 #
 # Environment: REPO, HEAD_SHA, NUMBER, RUN_ID, STAGE1_RUN_ID, VISIBILITY, IMAGE_HOSTING, FALLBACK_URL,
-# FAIL_ON, STICKY, and GH_TOKEN for the image push.
+# FAIL_ON, STICKY, INLINE, DIFF_FILE, and GH_TOKEN for the image push.
 
 report_dir=$1
 out=$2
@@ -47,8 +48,15 @@ if ! cli render --report "$report_dir/report.json" --check-run "$out/check-run.r
 fi
 mv "$out/check-run.rich.json" "$out/check-run.json"
 
-if [ "${STICKY:-false}" = true ]; then
+if [ "${STICKY:-false}" = true ] || [ "${INLINE:-false}" = true ]; then
   mkdir -p "$out/comment"
+fi
+
+if [ "${INLINE:-false}" = true ] && [ -n "${DIFF_FILE:-}" ] && [ -f "$DIFF_FILE" ]; then
+  cli render --report "$report_dir/report.json" --diff "$DIFF_FILE" --inline-review "$out/comment/inline-review.json" "${ctx[@]}" ${images[@]+"${images[@]}"} || true
+fi
+
+if [ "${STICKY:-false}" = true ]; then
   cli render --report "$report_dir/report.json" --summary "$out/comment/comment.md" "${ctx[@]}" ${images[@]+"${images[@]}"} || exit 0
   : > "$out/comment/attach.txt"
   if [ -f "$report_dir/overlays/manifest.json" ]; then

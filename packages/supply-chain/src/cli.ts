@@ -1,9 +1,12 @@
 #!/usr/bin/env bun
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { createLiveJevRunner, type JevRunner } from "@goodhunch/core";
+import { createLiveJevRunner, runUrl, type JevRunner } from "@goodhunch/core";
 import { parseUnifiedDiff } from "./diff.ts";
 import { analyzeDiff } from "./deterministic.ts";
+import { buildSupplyChainCheckRun, buildSupplyChainInlineFindings, buildSupplyChainStatus } from "./feedback.ts";
 import { createGhActionFetcher, parseActionRepo, type ActionEvidence } from "./action-verify.ts";
 import { ApprovalInputError, findMaintainerApproval, type MaintainerApproval } from "./approval.ts";
 import { gitBlobSource, gitRevisionBinding, treeBlobSource, type BlobSource } from "./structure.ts";
@@ -26,6 +29,8 @@ Commands
   bumps    Print exact npm version changes parsed from the lockfile, one
            "name@from name@to from-integrity to-integrity" per line,
            and exit 3 when more than --limit (default 50) changes were found
+  diff-bumps  Download pinned tarballs in parallel with npm pack --ignore-scripts, verify
+           lockfile integrity, and write the package diff, evidence JSONL, and gap list
   package-diff  Verify two pinned tarballs against lockfile integrity and print their content diff.
            Exits 3 when either tarball fails integrity verification. --evidence <path> appends a
            JSON record of the verified pair for the gate's --evidence
@@ -59,6 +64,9 @@ gate options
   --incomplete <tag>  Record an input the caller could not collect, repeatable, floors at human-review
   --json <path>       Write the JSON report to a file (stdout prints the Markdown summary instead)
   --summary <path>    Append the rich Markdown summary (defaults to $GITHUB_STEP_SUMMARY when set)
+  --check-run <path>  Write the GitHub Checks API check run payload as JSON
+  --status-json <path>  Write the Commit Status {state, description} JSON
+  --inline-review <path>  Write diff-anchored inline pull request review comments as JSON
   --annotations       Print GitHub workflow annotations (defaults on when GITHUB_ACTIONS=true)
   --annotations-out <path>  Write the annotations to a file instead of stdout, so a workflow can
                       print them after it turns workflow commands back on
@@ -76,7 +84,19 @@ Summary context (gate and render), for deep links and the run footer
 
 render options
   --report <path>     A gate report written by gate --json
+  --diff <path>       PR unified diff, repeatable, required for --inline-review
   --out <path>        Write the rich summary here instead of stdout
+  --check-run <path>  Write the GitHub Checks API check run payload as JSON
+  --status-json <path>  Write the Commit Status {state, description} JSON
+  --inline-review <path>  Write diff-anchored inline pull request review comments as JSON
+
+diff-bumps options
+  --diff <path>       The PR's unified diff, repeatable
+  --limit <n>         Max bumps to process (default 25)
+  --concurrency <n>   Parallel package workers (default 6)
+  --out <path>        Write the combined package diff here
+  --evidence <path>   Write verified tarball evidence JSONL here
+  --gaps <path>       Write any collection or integrity gaps here
 
 replay options
   --fixtures <dir>    Fixture directory with manifest.json (default bundled fixtures)
@@ -288,6 +308,9 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
       "xray-on-risk": { type: "boolean" },
       incomplete: { type: "string", multiple: true },
       summary: { type: "string" },
+      "check-run": { type: "string" },
+      "status-json": { type: "string" },
+      "inline-review": { type: "string" },
       annotations: { type: "boolean" },
       "annotations-out": { type: "string" },
       ...BLOB_OPTIONS,
@@ -348,8 +371,20 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
 
   const markdown = renderMarkdownSummary(report);
   const json = `${JSON.stringify(report, null, 2)}\n`;
+  const ctx = summaryContext(values);
+  const richSummary = renderRichSummary(report, ctx);
   const summaryPath = values.summary ?? io.env.GITHUB_STEP_SUMMARY;
-  if (summaryPath) appendFileSync(summaryPath, `${renderRichSummary(report, summaryContext(values))}\n`);
+  if (summaryPath) appendFileSync(summaryPath, `${richSummary}\n`);
+  if (values["check-run"] !== undefined) {
+    writeFileSync(values["check-run"], `${JSON.stringify(buildSupplyChainCheckRun(report, richSummary, runUrl(ctx, "#artifacts")), null, 2)}\n`);
+  }
+  if (values["status-json"] !== undefined) {
+    writeFileSync(values["status-json"], `${JSON.stringify(buildSupplyChainStatus(report), null, 2)}\n`);
+  }
+  if (values["inline-review"] !== undefined) {
+    const parsedPrDiff = diffs.flatMap((d) => parseUnifiedDiff(d, "pr"));
+    writeFileSync(values["inline-review"], `${JSON.stringify(buildSupplyChainInlineFindings(report, parsedPrDiff, ctx), null, 2)}\n`);
+  }
   if (values["annotations-out"] !== undefined) {
     writeFileSync(values["annotations-out"], renderAnnotations(report).map((line) => `${line}\n`).join(""));
   } else if (values.annotations ?? io.env.GITHUB_ACTIONS === "true") {
@@ -419,13 +454,37 @@ function readGateReport(path: string): GateReport {
 async function renderCommand(args: string[], io: CliIo): Promise<number> {
   const { values } = parseArgs({
     args,
-    options: { report: { type: "string" }, out: { type: "string" }, "head-sha": { type: "string" }, ...CONTEXT_OPTIONS },
+    options: {
+      report: { type: "string" },
+      diff: { type: "string", multiple: true },
+      out: { type: "string" },
+      "check-run": { type: "string" },
+      "status-json": { type: "string" },
+      "inline-review": { type: "string" },
+      "head-sha": { type: "string" },
+      ...CONTEXT_OPTIONS,
+    },
     strict: true,
   });
   if (values.report === undefined) throw new UsageError("render requires --report");
-  const markdown = renderRichSummary(readGateReport(values.report), summaryContext(values));
+  const report = readGateReport(values.report);
+  const ctx = summaryContext(values);
+  const markdown = renderRichSummary(report, ctx);
   if (values.out !== undefined) writeFileSync(values.out, markdown);
-  else io.stdout(markdown);
+  if (values["check-run"] !== undefined) {
+    writeFileSync(values["check-run"], `${JSON.stringify(buildSupplyChainCheckRun(report, markdown, runUrl(ctx, "#artifacts")), null, 2)}\n`);
+  }
+  if (values["status-json"] !== undefined) {
+    writeFileSync(values["status-json"], `${JSON.stringify(buildSupplyChainStatus(report), null, 2)}\n`);
+  }
+  if (values["inline-review"] !== undefined) {
+    if (!values.diff || values.diff.length === 0) throw new UsageError("render --inline-review requires --diff");
+    const parsedPrDiff = values.diff.flatMap((d) => parseUnifiedDiff(readDiff(d, io.stdin), "pr"));
+    writeFileSync(values["inline-review"], `${JSON.stringify(buildSupplyChainInlineFindings(report, parsedPrDiff, ctx), null, 2)}\n`);
+  }
+  if (values.out === undefined && values["check-run"] === undefined && values["status-json"] === undefined && values["inline-review"] === undefined) {
+    io.stdout(markdown);
+  }
   return 0;
 }
 
@@ -470,6 +529,161 @@ async function bumpsCommand(args: string[], io: CliIo): Promise<number> {
     }
     io.stdout(`${line}\n`);
   }
+  return 0;
+}
+
+const SAFE_NPM_SPEC = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$/;
+
+async function npmPackTarball(spec: string, destDir: string): Promise<string | null> {
+  if (!SAFE_NPM_SPEC.test(spec)) return null;
+  mkdirSync(destDir, { recursive: true });
+  const proc = Bun.spawn(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", destDir, spec], {
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  const code = await proc.exited;
+  if (code !== 0) return null;
+  const tgz = readdirSync(destDir).find((f) => f.endsWith(".tgz"));
+  return tgz === undefined ? null : join(destDir, tgz);
+}
+
+interface ParsedBumpTask {
+  readonly name: string;
+  readonly fromVersion: string;
+  readonly toVersion: string;
+  readonly fromSpec: string;
+  readonly toSpec: string;
+  readonly fromIntegrity: string;
+  readonly toIntegrity: string;
+}
+
+async function diffBumpsCommand(args: string[], io: CliIo): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      diff: { type: "string", multiple: true },
+      limit: { type: "string" },
+      concurrency: { type: "string" },
+      out: { type: "string" },
+      evidence: { type: "string" },
+      gaps: { type: "string" },
+      ...BLOB_OPTIONS,
+    },
+    strict: true,
+  });
+  if (!values.diff || values.diff.length === 0) throw new UsageError("diff-bumps requires at least one --diff");
+  if (!values.out || !values.evidence || !values.gaps) {
+    throw new UsageError("diff-bumps requires --out, --evidence, and --gaps");
+  }
+  const limit = numberOption(values.limit, "limit") ?? 25;
+  const concurrency = Math.max(1, Math.min(numberOption(values.concurrency, "concurrency") ?? 6, 16));
+  const files = values.diff.flatMap((d) => parseUnifiedDiff(readDiff(d, io.stdin)));
+  const tasks: ParsedBumpTask[] = [];
+  const seen = new Set<string>();
+  const gaps: string[] = [];
+
+  try {
+    for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values), verifyFile: bindingFrom(values) }).bumps) {
+      if (bump.source !== "lockfile") continue;
+      const sri = (value: string | null | undefined) => (value ? value.trim().split(/\s+/).join(",") : "-");
+      const fromIntegrity = sri(bump.fromIntegrity);
+      const toIntegrity = sri(bump.integrity);
+      const fromSpec = `${bump.name}@${bump.from}`;
+      const toSpec = `${bump.name}@${bump.to}`;
+      const dedupeKey = `${fromSpec} ${toSpec} ${fromIntegrity} ${toIntegrity}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      if (seen.size > limit) {
+        gaps.push("bumps-over-limit");
+        io.stderr(`diff-bumps: truncated at --limit ${limit}\n`);
+        break;
+      }
+      tasks.push({
+        name: bump.name,
+        fromVersion: bump.from,
+        toVersion: bump.to,
+        fromSpec,
+        toSpec,
+        fromIntegrity,
+        toIntegrity,
+      });
+    }
+  } catch (err) {
+    gaps.push("bumps-failed");
+    io.stderr(`diff-bumps: ${logSafe(err instanceof Error ? err.message : String(err))}\n`);
+  }
+
+  interface TaskResult {
+    readonly diff: string;
+    readonly evidence: string | null;
+    readonly gap: string | null;
+  }
+  const results: (TaskResult | undefined)[] = new Array(tasks.length);
+  const rootWork = mkdtempSync(join(tmpdir(), "goodhunch-diff-bumps-"));
+  try {
+    let cursor = 0;
+    const workers = Math.min(concurrency, tasks.length);
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        while (true) {
+          const i = cursor++;
+          if (i >= tasks.length) return;
+          const task = tasks[i]!;
+          const work = join(rootWork, `pkg-${i}`);
+          const [oldTgz, newTgz] = await Promise.all([
+            npmPackTarball(task.fromSpec, join(work, "old")),
+            npmPackTarball(task.toSpec, join(work, "new")),
+          ]);
+          if (oldTgz === null || newTgz === null) {
+            results[i] = { diff: "", evidence: null, gap: `npm-pack:${task.toSpec}` };
+            continue;
+          }
+          try {
+            const built = buildPackageDiffDetailed({
+              name: task.name,
+              fromTarball: oldTgz,
+              toTarball: newTgz,
+              fromIntegrity: task.fromIntegrity,
+              toIntegrity: task.toIntegrity,
+              fromVersion: task.fromVersion,
+              toVersion: task.toVersion,
+            });
+            const record: Record<string, unknown> = {
+              name: task.name,
+              from: task.fromVersion,
+              to: task.toVersion,
+              fromIntegrity: task.fromIntegrity,
+              toIntegrity: task.toIntegrity,
+              manifestBlob: built.manifestBlob,
+            };
+            if (Object.keys(built.verifiedDataBlobs).length > 0) record.verifiedDataBlobs = built.verifiedDataBlobs;
+            results[i] = { diff: built.diff, evidence: JSON.stringify(record), gap: null };
+          } catch (err) {
+            io.stderr(`diff-bumps: ${logSafe(err instanceof Error ? err.message : String(err))}\n`);
+            results[i] = {
+              diff: "",
+              evidence: null,
+              gap: `${err instanceof IntegrityError ? "integrity" : "package-diff"}:${task.toSpec}`,
+            };
+          }
+        }
+      }),
+    );
+  } finally {
+    rmSync(rootWork, { recursive: true, force: true });
+  }
+
+  const diffChunks: string[] = [];
+  const evidenceLines: string[] = [];
+  for (const r of results) {
+    if (r === undefined) continue;
+    if (r.diff !== "") diffChunks.push(r.diff);
+    if (r.evidence !== null) evidenceLines.push(r.evidence);
+    if (r.gap !== null) gaps.push(r.gap);
+  }
+  writeFileSync(values.out, diffChunks.join(""));
+  writeFileSync(values.evidence, evidenceLines.length > 0 ? `${evidenceLines.join("\n")}\n` : "");
+  writeFileSync(values.gaps, gaps.length > 0 ? `${gaps.join("\n")}\n` : "");
   return 0;
 }
 
@@ -575,6 +789,7 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
     if (command === "gate") return await gateCommand(rest, io);
     if (command === "replay") return await replayCommand(rest, io);
     if (command === "bumps") return await bumpsCommand(rest, io);
+    if (command === "diff-bumps") return await diffBumpsCommand(rest, io);
     if (command === "smoke") return await smokeCommand(rest, io);
     if (command === "package-diff") return await packageDiffCommand(rest, io);
     if (command === "render") return await renderCommand(rest, io);

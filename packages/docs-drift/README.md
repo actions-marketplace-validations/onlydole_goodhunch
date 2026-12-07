@@ -196,6 +196,10 @@ docs-drift smoke  [--overlays <dir>]
 | `--png` | Also writes an annotated PNG next to each overlay when the fresh capture is a PNG |
 | `--annotations` | Prints GitHub workflow annotation commands |
 | `--check-run <file>` | Writes the `conclusion` and `output` of a Checks API check run |
+| `--max-check-annotations <n>` | Caps check run annotations between 1 and 150, 50 by default for single-request uploads |
+| `--summary <file>` | Writes the rich Markdown summary for a job summary, check run, or sticky comment |
+| `--status-json <file>` | Writes the Commit Status `state` and 140-character `description` as JSON |
+| `--inline-review <file>` | Writes diff-anchored inline pull request review comments as JSON |
 | `--fail-on <level>` | `never` by default, `error` for deterministic errors, or `flag` for Jev flags too |
 | `--max-candidates <n>` | Caps the docs sent to Jev, 25 by default |
 | `--exclude <path>` | Ignores files under a repo-relative path, and you can repeat it |

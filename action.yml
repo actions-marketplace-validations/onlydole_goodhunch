@@ -1,19 +1,21 @@
-# GoodHunch, the GitHub Marketplace listing.
+# GoodHunch, the GitHub Marketplace action.
 #
-# This root action runs docs-drift stage 1, the secretless deterministic checks, on a checked out
-# pull request. It needs no key and calls no model, so it is safe on pull_request runs from forks
-# with a read-only token. It runs the same check.sh as actions/docs-drift-deterministic.
+# Runs docs-drift on a checked out pull request. Secretless deterministic checks run by default,
+# so it works with no API key and is safe on pull_request runs from forks. Pass typesafe-api-key
+# to add Jev text and screenshot checks in the same workflow step, or use the SHA-pinned reusable
+# workflows in actions/README.md when you want multi-job secret isolation for public fork PRs.
+#
+# When your workflow grants checks: write, statuses: write, or pull-requests: write, GoodHunch
+# posts a named check run, a commit status with a crisp description in the merge box, and opt-in
+# deduplicated inline review comments or a sticky summary comment, with no GitHub App to install.
+# On read-only fork tokens, optional GitHub API writes skip cleanly.
 #
 # Everything runs from this action's own download at github.action_path, which is the commit
 # named after the @ in the caller's uses line. Nothing from the caller's pull request is
 # installed, built, or run. Pin the ref to a full 40-character commit SHA.
-#
-# The keyed stages stay reusable workflows, because they hold the API key in a protected
-# environment and split permissions across jobs, which a composite action can't do. See the
-# README "Use it" section for every uses line.
 
 name: GoodHunch docs-drift check
-description: Secretless checks that flag docs a pull request made wrong, such as a removed flag the README still shows.
+description: Flag outdated docs and UI screenshots on pull requests with commit statuses, check runs, and inline review comments.
 author: onlydole
 
 branding:
@@ -31,6 +33,40 @@ inputs:
       actions/checkout fetches on pull_request, where HEAD^1 is the base the pull request merged onto.
     required: false
     default: HEAD^1
+  mode:
+    description: >-
+      Check mode. Use auto (default) to run Jev when typesafe-api-key is set and deterministic
+      checks otherwise, deterministic to skip Jev, or jev to require typesafe-api-key.
+    required: false
+    default: auto
+  typesafe-api-key:
+    description: >-
+      Optional TypeSafe AI API key for Jev text and screenshot scoring. Leave empty to run
+      secretless deterministic checks only.
+    required: false
+    default: ""
+  fresh-captures:
+    description: >-
+      Optional directory of fresh UI screenshot captures laid out at the same repo-relative paths
+      the docs embed. Used when Jev runs.
+    required: false
+    default: ""
+  low:
+    description: Clear threshold from 0 to 1 for Jev scoring. Empty keeps the tool default.
+    required: false
+    default: ""
+  high:
+    description: Flag threshold from 0 to 1 for Jev scoring. Empty keeps the tool default.
+    required: false
+    default: ""
+  max-candidates:
+    description: Most candidate docs sent to Jev for one pull request, from 1 to 999.
+    required: false
+    default: "25"
+  xray:
+    description: Run leave-one-section-out ablation on flagged or review docs when Jev runs.
+    required: false
+    default: "false"
   exclude:
     description: Repo-relative paths to ignore, one per line.
     required: false
@@ -44,19 +80,54 @@ inputs:
   asset-parity:
     description: >-
       Repo-relative path of a JSON manifest that lists copied doc assets, as {"copies": [{"source",
-      "target"}]}. The action reads it from a trusted base commit, so a pull request can't edit or
-      delete its own parity rules. That commit is the event's base SHA on pull_request and
-      merge_group events. Other events have no base the pull request can't pick, so parity isn't
-      checked there. Each pair must match by SHA-256 at the pull request head. When no trusted
-      manifest is found, the report says parity wasn't checked.
+      "target"}]}. Read from a trusted base commit so a pull request can't edit its own rules.
     required: false
     default: ""
   fail-on:
     description: >-
-      When to fail the step. Use never to only report, or error to fail when a deterministic
-      error is found. Start with never.
+      When to fail the step. Use never to only report, error for deterministic errors, or flag for
+      deterministic errors and Jev-flagged docs. Start with never.
     required: false
     default: never
+  github-token:
+    description: >-
+      Token used for optional commit status, check run, inline review comments, and sticky comment.
+      Defaults to github.token. Pass a custom bot token or PAT to post under another account.
+    required: false
+    default: ${{ github.token }}
+  commit-status:
+    description: >-
+      Publish a GitHub Commit Status (goodhunch/docs-drift) on the pull request head. Use auto
+      (default) to publish when the token permits and skip cleanly on read-only fork tokens, true
+      to warn on failure, or false to disable.
+    required: false
+    default: auto
+  status-context:
+    description: Context label for the GitHub Commit Status.
+    required: false
+    default: goodhunch/docs-drift
+  check-run:
+    description: >-
+      Publish a named GitHub Check Run with rich summary and up to 150 annotations. Use auto
+      (default) to publish when checks: write is granted and skip cleanly otherwise, true, or false.
+    required: false
+    default: auto
+  check-name:
+    description: Display name for the GitHub Check Run.
+    required: false
+    default: GoodHunch / docs-drift
+  inline-comments:
+    description: >-
+      Post deduplicated, fixed-template inline pull request review comments on diff lines and
+      auto-resolve fixed threads. Needs pull-requests: write. Off by default.
+    required: false
+    default: "false"
+  sticky-comment:
+    description: >-
+      Keep one fixed-template GoodHunch summary comment on the pull request, edited in place. Needs
+      pull-requests: write. Off by default.
+    required: false
+    default: "false"
   bun-version:
     description: Bun version that runs the tool.
     required: false
@@ -66,9 +137,15 @@ outputs:
   has_errors:
     description: The string true when at least one deterministic error was found, and false otherwise.
     value: ${{ steps.check.outputs.has_errors }}
+  flagged:
+    description: Number of docs or screenshots Jev flagged.
+    value: ${{ steps.check.outputs.flagged }}
   report_path:
     description: Absolute path of the JSON report. The Markdown checklist is report.md in the same directory.
     value: ${{ steps.check.outputs.report_path }}
+  summary_path:
+    description: Absolute path of the rich Markdown summary file.
+    value: ${{ steps.check.outputs.summary_path }}
 
 runs:
   using: composite
@@ -83,17 +160,36 @@ runs:
       run: |
         set -euo pipefail
         cd "$GITHUB_ACTION_PATH"
-        bun install --frozen-lockfile --ignore-scripts
+        if [ ! -d node_modules/@typesafe-ai/sdk ]; then
+          bun install --production --frozen-lockfile --ignore-scripts
+        fi
 
-    - name: Run deterministic checks
+    - name: Run docs-drift checks
       id: check
       shell: bash
       env:
         REPO_DIR: ${{ inputs.repo }}
         BASE: ${{ inputs.base }}
+        MODE: ${{ inputs.mode }}
+        TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
+        FRESH_CAPTURES: ${{ inputs.fresh-captures }}
+        LOW: ${{ inputs.low }}
+        HIGH: ${{ inputs.high }}
+        MAX_CANDIDATES: ${{ inputs.max-candidates }}
+        XRAY: ${{ inputs.xray }}
         EXCLUDE: ${{ inputs.exclude }}
         DOC_GLOBS: ${{ inputs.doc-globs }}
         ASSET_PARITY: ${{ inputs.asset-parity }}
         EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
         FAIL_ON: ${{ inputs.fail-on }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        CUSTOM_TOKEN: ${{ inputs.github-token != github.token }}
+        COMMIT_STATUS: ${{ inputs.commit-status }}
+        STATUS_CONTEXT: ${{ inputs.status-context }}
+        CHECK_RUN: ${{ inputs.check-run }}
+        CHECK_NAME: ${{ inputs.check-name }}
+        INLINE_COMMENTS: ${{ inputs.inline-comments }}
+        STICKY_COMMENT: ${{ inputs.sticky-comment }}
       run: bash "$GITHUB_ACTION_PATH/actions/docs-drift-deterministic/check.sh"

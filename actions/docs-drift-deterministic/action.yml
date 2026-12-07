@@ -85,12 +85,15 @@ runs:
       run: |
         set -euo pipefail
         cd "$GITHUB_ACTION_PATH/../.."
-        bun install --frozen-lockfile --ignore-scripts
+        if [ ! -d node_modules/@typesafe-ai/sdk ]; then
+          bun install --production --frozen-lockfile --ignore-scripts
+        fi
 
     - name: Run deterministic checks
       id: check
       shell: bash
       env:
+        MODE: deterministic
         REPO_DIR: ${{ inputs.repo }}
         BASE: ${{ inputs.base }}
         EXCLUDE: ${{ inputs.exclude }}

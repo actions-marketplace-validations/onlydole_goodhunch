@@ -365,4 +365,25 @@ describe("GitHub Pages demo data", () => {
     expect(data.secTriage.unverified.missingPaths).toContain("src/db/users.ts");
     expect(data.secTriage.unverified.reproSection).toBe(true);
   });
+
+  test("the site version badge matches package.json and every tablist implements W3C ARIA tab semantics", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string };
+    expect(html).toContain(`<span class="ver">v${pkg.version}</span>`);
+    const tablists = [...html.matchAll(/<div class="seg"[^>]*role="tablist"[^>]*>([\s\S]*?)<\/div>/g)];
+    expect(tablists.length).toBeGreaterThanOrEqual(5);
+    for (const m of tablists) {
+      const buttons = [...m[1]!.matchAll(/<button\b[^>]*>/g)].map((b) => b[0]);
+      expect(buttons.length).toBeGreaterThan(1);
+      for (const btn of buttons) {
+        expect(btn).toContain('role="tab"');
+        expect(btn).toMatch(/aria-selected="(?:true|false)"/);
+        expect(btn).toMatch(/aria-controls="[^"]+"/);
+        expect(btn).toMatch(/tabindex="(?:0|-1)"/);
+        const controls = btn.match(/aria-controls="([^"]+)"/)![1]!;
+        expect(html).toMatch(new RegExp(`id="${controls}"[^>]*role="tabpanel"[^>]*tabindex="0"`));
+      }
+    }
+    expect(html).toContain('ev.key === "ArrowRight"');
+    expect(html).toContain('ev.key === "ArrowLeft"');
+  });
 });

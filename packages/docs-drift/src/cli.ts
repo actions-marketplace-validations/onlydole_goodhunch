@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
 import { createGhExec, createLiveJevRunner, runUrl, type GhExec, type JevRunner } from "@goodhunch/core";
 import { writeVisualArtifacts } from "./artifacts.ts";
+import { buildDocsDriftInlineFindings, buildDocsDriftStatus } from "./feedback.ts";
 import { attachImages, hostedEntries, publishRunImages, readImageManifest, readImagesFile } from "./images.ts";
 import { renderRichSummary, type ScreenshotImages, type SummaryContext } from "./summary.ts";
 import {
@@ -53,7 +54,11 @@ Options
   --png                  also write annotated PNGs next to the overlays
   --annotations          print GitHub workflow annotation commands
   --check-run <file>     write the conclusion and output of a GitHub Checks API check run
+  --max-check-annotations <n>
+                         cap check run annotations (1-150, default 50)
   --summary <file>       write the rich Markdown summary for a job summary, check run, or comment
+  --status-json <file>   write the Commit Status {state, description} JSON
+  --inline-review <file> write diff-anchored inline pull request review comments as JSON
   --fail-on <level>      never (default), error, or flag
   --max-candidates <n>   cap docs sent to Jev (default 25)
   --exclude <path>       ignore files under a repo-relative path, repeatable
@@ -76,6 +81,7 @@ Summary context (check and render)
 
 Render
   --report <file>        the JSON report a check run wrote
+  --diff <file>          the pull request diff, for anchoring --inline-review comments
   --overlays <dir>       the overlays directory with manifest.json, for attach mode
   --images <file>        image URLs by screenshot path, as publish-images writes them
   --image-refs <mode>    html (default) embeds https URLs, attach writes local focus card names
@@ -84,6 +90,8 @@ Render
                          link for the focus cards on a private repository, where images can't embed
   --attachments-out <file>
                          with attach, write one file#alt line per focus card to attach
+  --status-json <file>   write the Commit Status {state, description} JSON
+  --inline-review <file> write diff-anchored inline pull request review comments as JSON (needs --diff)
   --fail-on <level>      never, error, or flag, so the summary says when the check fails
 
 publish-images
@@ -253,8 +261,11 @@ async function commandCheck(argv: string[]): Promise<number> {
       png: { type: "boolean" },
       annotations: { type: "boolean" },
       "check-run": { type: "string" },
+      "max-check-annotations": { type: "string" },
       summary: { type: "string" },
       "summary-fail-on": { type: "string" },
+      "status-json": { type: "string" },
+      "inline-review": { type: "string" },
       ...CONTEXT_OPTIONS,
       exclude: { type: "string", multiple: true },
       "doc-glob": { type: "string", multiple: true },
@@ -292,8 +303,9 @@ async function commandCheck(argv: string[]): Promise<number> {
   const assetParity = values["asset-parity"] !== undefined ? loadAssetParityManifest(resolve(values["asset-parity"])) : undefined;
   const assetParitySkipped = paritySkipReason(values["asset-parity-skipped"], assetParity !== undefined);
   const repo = excludePaths(addSymlinks(loadRepoSnapshot(repoDir), values.symlinks !== undefined ? loadSymlinkList(resolve(values.symlinks)) : []), exclude);
+  const effectiveDiff = exclude.length === 0 ? diff : excludeFromDiff(parseUnifiedDiff(diff), exclude);
   const report = await runDocsDrift({
-    diff: exclude.length === 0 ? diff : excludeFromDiff(parseUnifiedDiff(diff), exclude),
+    diff: effectiveDiff,
     repo,
     mode,
     ...(runner !== undefined ? { runner } : {}),
@@ -318,14 +330,42 @@ async function commandCheck(argv: string[]): Promise<number> {
     }
   }
   const markdown = renderMarkdown(report, { overlays });
+  const effectiveFailOn = failOnLevel(values["summary-fail-on"] ?? values["fail-on"]!);
+  const ctx = summaryContext(values, effectiveFailOn);
+  const richSummary = values.summary !== undefined ? renderRichSummary(report, ctx) : null;
   if (values.json !== undefined) writeOut(values.json, `${JSON.stringify(report, null, 2)}\n`);
   if (values.markdown !== undefined) writeOut(values.markdown, markdown);
-  if (values["check-run"] !== undefined) writeOut(values["check-run"], `${JSON.stringify(renderCheckRun(report), null, 2)}\n`);
-  if (values.summary !== undefined) {
-    writeOut(values.summary, renderRichSummary(report, summaryContext(values, failOnLevel(values["summary-fail-on"] ?? values["fail-on"]!))));
+  if (values["check-run"] !== undefined) {
+    const maxAnnotations =
+      values["max-check-annotations"] !== undefined ? wholeNumber(values["max-check-annotations"], "max-check-annotations") : undefined;
+    if (maxAnnotations !== undefined && (maxAnnotations < 1 || maxAnnotations > 150)) {
+      throw new UsageError(`--max-check-annotations must be between 1 and 150, got ${maxAnnotations}`);
+    }
+    const checkRun =
+      richSummary !== null
+        ? renderCheckRun(report, richSummary, runUrl(ctx, "#artifacts"), maxAnnotations)
+        : renderCheckRun(report, undefined, undefined, maxAnnotations);
+    writeOut(values["check-run"], `${JSON.stringify(checkRun, null, 2)}\n`);
+  }
+  if (values.summary !== undefined && richSummary !== null) writeOut(values.summary, richSummary);
+  if (values["status-json"] !== undefined) {
+    writeOut(values["status-json"], `${JSON.stringify(buildDocsDriftStatus(report, effectiveFailOn), null, 2)}\n`);
+  }
+  if (values["inline-review"] !== undefined) {
+    writeOut(values["inline-review"], `${JSON.stringify(buildDocsDriftInlineFindings(report, effectiveDiff, ctx), null, 2)}\n`);
   }
   if (values.annotations === true) for (const line of renderAnnotations(report)) process.stdout.write(`${line}\n`);
-  if (values.json === undefined && values.markdown === undefined && values.annotations !== true && values["check-run"] === undefined && values.summary === undefined) writeReport(markdown);
+  if (
+    values.json === undefined &&
+    values.markdown === undefined &&
+    values.annotations !== true &&
+    values["check-run"] === undefined &&
+    values.summary === undefined &&
+    values["status-json"] === undefined &&
+    values["inline-review"] === undefined
+  ) {
+    writeReport(markdown);
+  }
   return shouldFail(report, values["fail-on"]!) ? 1 : 0;
 }
 
@@ -490,8 +530,12 @@ async function commandRender(argv: string[]): Promise<number> {
     args: argv,
     options: {
       report: { type: "string" },
+      diff: { type: "string" },
       summary: { type: "string" },
       "check-run": { type: "string" },
+      "max-check-annotations": { type: "string" },
+      "status-json": { type: "string" },
+      "inline-review": { type: "string" },
       overlays: { type: "string" },
       images: { type: "string" },
       "image-refs": { type: "string", default: "html" },
@@ -527,10 +571,30 @@ async function commandRender(argv: string[]): Promise<number> {
   const markdown = renderRichSummary(report, ctx);
   if (values.summary !== undefined) writeOut(values.summary, markdown);
   if (values["check-run"] !== undefined) {
-    writeOut(values["check-run"], `${JSON.stringify(renderCheckRun(report, markdown, runUrl(ctx, "#artifacts")), null, 2)}\n`);
+    const maxAnnotations =
+      values["max-check-annotations"] !== undefined ? wholeNumber(values["max-check-annotations"], "max-check-annotations") : undefined;
+    if (maxAnnotations !== undefined && (maxAnnotations < 1 || maxAnnotations > 150)) {
+      throw new UsageError(`--max-check-annotations must be between 1 and 150, got ${maxAnnotations}`);
+    }
+    writeOut(values["check-run"], `${JSON.stringify(renderCheckRun(report, markdown, runUrl(ctx, "#artifacts"), maxAnnotations), null, 2)}\n`);
+  }
+  if (values["status-json"] !== undefined) {
+    writeOut(values["status-json"], `${JSON.stringify(buildDocsDriftStatus(report, failOnLevel(values["fail-on"]!)), null, 2)}\n`);
+  }
+  if (values["inline-review"] !== undefined) {
+    if (values.diff === undefined) throw new UsageError("--inline-review on render requires --diff <file>");
+    const diffText = readFileSync(values.diff, "utf8");
+    writeOut(values["inline-review"], `${JSON.stringify(buildDocsDriftInlineFindings(report, diffText, ctx), null, 2)}\n`);
   }
   if (values["attachments-out"] !== undefined) writeOut(values["attachments-out"], attachments.map((a) => `${a}\n`).join(""));
-  if (values.summary === undefined && values["check-run"] === undefined) writeReport(markdown);
+  if (
+    values.summary === undefined &&
+    values["check-run"] === undefined &&
+    values["status-json"] === undefined &&
+    values["inline-review"] === undefined
+  ) {
+    writeReport(markdown);
+  }
   return 0;
 }
 

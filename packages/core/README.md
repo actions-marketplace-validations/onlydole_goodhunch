@@ -2,7 +2,7 @@
 
 `@goodhunch/core` holds the pieces every tool in this repository shares. It wraps `@typesafe-ai/sdk` in a runner that returns errors as values, routes probabilities into three bands, scores a labeled replay, and finds which chunk of an input moved an answer.
 
-The package has one small CLI, `src/comment-cli.ts`, for the opt-in sticky comment. `@goodhunch/docs-drift`, `@goodhunch/sec-triage`, and `@goodhunch/supply-chain` import it from the workspace, and it isn't published to npm.
+The package ships two zero-dependency CLIs, `src/comment-cli.ts` for sticky comments and `src/feedback-cli.ts` for commit statuses, named check runs, and deduplicated inline pull request reviews. `@goodhunch/docs-drift`, `@goodhunch/sec-triage`, and `@goodhunch/supply-chain` import it from the workspace, and it isn't published to npm.
 
 ## What it exports
 
@@ -26,6 +26,9 @@ The package has one small CLI, `src/comment-cli.ts`, for the opt-in sticky comme
 | `fitMarkdown` | Cuts Markdown at a line break to fit GitHub's 65,535 character limit, closes open fences and `<details>`, and appends a note with a link to the full report. |
 | `neutralizeLog`, `escapeLogData` | Break `::` and `##[` and escape line breaks in text that reaches a workflow log. |
 | `upsertStickyComment` | Finds the tool's own comment on a pull request by its hidden marker and author, then edits it in place or creates it. It never touches another comment, and it refuses `sec-triage`. |
+| `publishCommitStatus` | Posts a Commit Status (`goodhunch/docs-drift` or `goodhunch/supply-chain`) with a 140-character description and link, skipping cleanly on read-only fork tokens when `bestEffort` is true. |
+| `publishCheckRun` | Posts a named Checks API check run and batches annotations past 50 across follow-up updates. |
+| `syncInlineReview` | Syncs deduplicated, diff-anchored inline pull request review comments, edits changed bodies in place, auto-resolves fixed threads through GraphQL, and refuses `sec-triage`. |
 
 The package also re-exports `noul`, `choice`, `score`, `box`, `image`, `withAssets`, and `TypeSafeClient` from the SDK, so a tool needs one import.
 
