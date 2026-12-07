@@ -1,6 +1,6 @@
 {
   "name": "@goodhunch/docs-drift",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "PR documentation, AGENTS.md, and UI screenshot drift detector built on TypeSafe AI's Jev.",
