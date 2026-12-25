@@ -41,6 +41,8 @@ describe("a report at GitHub's size limit can't stall triage", () => {
     ["hyphens inside an impact sentence", fill(IMPACT, "-", "a")],
     ["spaces before a line that isn't a label", fill(TITLE, " ", "1")],
     ["spaces before a label with no colon", fill(TITLE, " ", "Foo")],
+    ["folders in a cited path", fill(TITLE, "/a", ".ts")],
+    ["folders in a cited blob link", fill(`${TITLE}https://github.com/a/b/blob/`, "http://", "1")],
   ];
   test.each(cases)("%s", (_name, text) => {
     const elapsed = cpuMs(() => {
