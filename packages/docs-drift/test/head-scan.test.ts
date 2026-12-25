@@ -9,7 +9,6 @@ const goMain = (...body: string[]) =>
 const goneNames = (diff: string, files: Record<string, string>) =>
   analyzeDeterministic(diff, snapshotFromRecord(files)).identifiers.goneAtHead.map((id) => id.name);
 
-/** Counts `readText` calls per path. */
 function countReads(repo: RepoSnapshot): { repo: RepoSnapshot; reads: Map<string, number> } {
   const reads = new Map<string, number>();
   return {

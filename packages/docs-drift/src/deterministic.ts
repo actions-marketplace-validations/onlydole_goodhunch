@@ -355,12 +355,7 @@ function containsToken(text: string, token: string): boolean {
   return new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`).test(text);
 }
 
-/**
- * Matches every file that identifier extraction could read `name` from. Extraction adds the dashes
- * itself for a Go flag or a parseArgs key, and it joins a shell word such as `--dry"-run"`, so the
- * dashes are left off and quotes or backslashes may sit between characters. Only a quoted Go flag
- * name or shorthand gives a single-dash spelling.
- */
+// Extraction also reads `--dry-run` from a Go flag named "dry-run" and from a shell word such as --dry"-run".
 function declarationPattern(name: string): RegExp {
   if (/^-[^-]/.test(name)) return new RegExp(`["\`]${name.slice(1)}["\`]`);
   return new RegExp([...name.replace(/^--/, "")].join(`["'\\\\]*`));
@@ -573,7 +568,6 @@ export function analyzeDeterministic(
     return found;
   };
   const headDeclarations = new Map<string, { scopes: Set<string>; bins: Set<string> }>();
-  /** The CLI scopes and binaries whose head code declares an identifier or flag spelling. */
   const declaredAtHead = (name: string) => {
     let found = headDeclarations.get(name);
     if (found === undefined) {
@@ -592,8 +586,7 @@ export function analyzeDeterministic(
     return found;
   };
 
-  // These names hold only [\w-] characters, so containsToken finds one exactly when it is a whole [\w-]+ run.
-  // Most of them are still in a file the PR changed, so those files go first and usually end the scan.
+  // Changed files go first because they usually still hold these names, which ends the scan early.
   const removedCodeTokens = [...removedTokens(shippedDiffs)].filter((t) => t.length >= 3 && !t.startsWith("-"));
   const missingAtHead = new Set([...removed.map((id) => id.name), ...removedCodeTokens]);
   for (const path of [...codeFiles, ...headCodePaths]) {
