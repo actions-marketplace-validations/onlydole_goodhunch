@@ -46,7 +46,6 @@ export interface DocsDriftOptions {
   readonly concurrency?: number;
   readonly textTimeoutMs?: number;
   readonly visualTimeoutMs?: number;
-  /** The most time all Jev calls together may take, retries, box, and xray calls included. Defaults to `JEV_DEADLINE_MS`. */
   readonly jevDeadlineMs?: number;
   readonly log?: (message: string) => void;
 }
@@ -61,10 +60,7 @@ export const MAX_SCREENSHOTS = 25;
 /** About 96 full-HD pairs fit, or five pairs at the PNG decoder's own 40 million pixel limit. */
 export const MAX_SCREENSHOT_PIXELS = 400_000_000;
 export const MAX_ANALYZED_SCREENSHOTS = 200;
-/**
- * Covers both SDK retries waiting out a 60 second `Retry-After`, plus two minutes of calls at the
- * default caps, and leaves six minutes of the workflow's 10-minute job for everything else.
- */
+/** Fits two 60 second `Retry-After` waits and ends well before the workflow kills the job at 10 minutes. */
 export const JEV_DEADLINE_MS = 240_000;
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -134,7 +130,6 @@ export interface DocsDriftReport {
   readonly log: readonly string[];
 }
 
-/** Fails every call still running at the shared deadline, and every later one without sending it. */
 function withSharedDeadline(runner: JevRunner, deadlineMs: number): JevRunner {
   const start = performance.now();
   // A timer can fire just before the clock reaches the deadline, so the first expiry ends the run for every call.

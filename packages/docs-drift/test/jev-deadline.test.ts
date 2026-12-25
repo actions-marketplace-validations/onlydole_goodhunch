@@ -18,7 +18,6 @@ for (let i = 0; i < SHOTS; i++) files[`docs/img/${i}.png`] = png(0);
 
 type Handler = (request: SystemOneRequest<Questions>, options?: JevRunnerOptions) => "answer" | "hang";
 
-/** Answers every question with 0.9, or never settles. A hung call ignores its abort signal. */
 function runnerFrom(handler: Handler): { runner: JevRunner; started: () => number } {
   let started = 0;
   const runner = createStubJevRunner((request, options) => {
