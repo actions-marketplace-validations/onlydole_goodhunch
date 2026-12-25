@@ -355,6 +355,12 @@ function containsToken(text: string, token: string): boolean {
   return new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`).test(text);
 }
 
+// Extraction also reads `--dry-run` from a Go flag named "dry-run" and from a shell word such as --dry"-run".
+function declarationPattern(name: string): RegExp {
+  if (/^-[^-]/.test(name)) return new RegExp(`["\`]${name.slice(1)}["\`]`);
+  return new RegExp([...name.replace(/^--/, "")].join(`["'\\\\]*`));
+}
+
 function dirname(path: string): string {
   const i = path.lastIndexOf("/");
   return i === -1 ? "" : path.slice(0, i);
@@ -514,10 +520,6 @@ export function analyzeDeterministic(
   const added = [...addedIds.values()].filter((id) => !removedIds.has(id.name));
   const modified = [...addedIds.values()].filter((id) => removedIds.has(id.name));
 
-  const headIdNames = new Set<string>();
-  const headFlagSpellingsByScope = new Map<string, Set<string>>();
-  const headBinsByFlagSpelling = new Map<string, Set<string>>();
-  const headCode: string[] = [];
   const allRepoFiles = repo.listFiles();
   const packageDirs = new Set<string>();
   const packageNameToDir = new Map<string, string>();
@@ -551,40 +553,49 @@ export function analyzeDeterministic(
     }
   }
 
-  for (const path of allRepoFiles.filter((p) => isCodeFile(p, docGlobs))) {
-    const text = repo.readText(path);
-    if (text === undefined) continue;
-    headCode.push(text);
-    const goOpts = /\.go$/i.test(path) ? { fullText: text, pkgContext: getHeadGoCtx(path) } : undefined;
-    const collected = collectIdentifiers(text.split("\n"), path, true, goOpts);
-    const scopeInfo = cliScopeForFile(path, text, packageDirs);
-    const scopeSpellings = headFlagSpellingsByScope.get(scopeInfo.scope) ?? new Set<string>();
-    for (const [name, id] of collected.ids) {
-      headIdNames.add(name);
-      if (id.kind === "flag") {
-        const allSp = new Set<string>([name]);
-        const spSet = collected.spellings.get(name);
-        if (spSet !== undefined) {
-          for (const sp of spSet) allSp.add(sp);
-        }
-        for (const sp of allSp) {
-          scopeSpellings.add(sp);
-          if (scopeInfo.bin !== null) {
-            const bins = headBinsByFlagSpelling.get(sp) ?? new Set<string>();
-            bins.add(scopeInfo.bin);
-            headBinsByFlagSpelling.set(sp, bins);
-          }
-        }
-      }
+  const headCodePaths = allRepoFiles.filter((p) => isCodeFile(p, docGlobs));
+  const extractedAtHead = new Map<string, { names: Set<string>; scope: string; bin: string | null }>();
+  const extractAtHead = (path: string, text: string) => {
+    let found = extractedAtHead.get(path);
+    if (found === undefined) {
+      const goOpts = /\.go$/i.test(path) ? { fullText: text, pkgContext: getHeadGoCtx(path) } : undefined;
+      const { ids, spellings } = collectIdentifiers(text.split("\n"), path, true, goOpts);
+      const names = new Set(ids.keys());
+      for (const set of spellings.values()) for (const sp of set) names.add(sp);
+      found = { names, ...cliScopeForFile(path, text, packageDirs) };
+      extractedAtHead.set(path, found);
     }
-    if (scopeSpellings.size > 0) headFlagSpellingsByScope.set(scopeInfo.scope, scopeSpellings);
+    return found;
+  };
+  const headDeclarations = new Map<string, { scopes: Set<string>; bins: Set<string> }>();
+  const declaredAtHead = (name: string) => {
+    let found = headDeclarations.get(name);
+    if (found === undefined) {
+      found = { scopes: new Set(), bins: new Set() };
+      const mayDeclare = declarationPattern(name);
+      for (const path of headCodePaths) {
+        const text = repo.readText(path);
+        if (text === undefined || !mayDeclare.test(text)) continue;
+        const { names, scope, bin } = extractAtHead(path, text);
+        if (!names.has(name)) continue;
+        found.scopes.add(scope);
+        if (bin !== null) found.bins.add(bin);
+      }
+      headDeclarations.set(name, found);
+    }
+    return found;
+  };
+
+  // Changed files go first because they usually still hold these names, which ends the scan early.
+  const removedCodeTokens = [...removedTokens(shippedDiffs)].filter((t) => t.length >= 3 && !t.startsWith("-"));
+  const missingAtHead = new Set([...removed.map((id) => id.name), ...removedCodeTokens]);
+  for (const path of [...codeFiles, ...headCodePaths]) {
+    if (missingAtHead.size === 0) break;
+    for (const run of repo.readText(path)?.match(/[\w-]+/g) ?? []) missingAtHead.delete(run);
   }
-  const headCodeText = headCode.join("\n");
-  const goneAtHead = removed.filter((id) => !headIdNames.has(id.name) && !containsToken(headCodeText, id.name));
+  const goneAtHead = removed.filter((id) => missingAtHead.has(id.name) && declaredAtHead(id.name).scopes.size === 0);
   const goneAtHeadNames = new Set(goneAtHead.map((id) => id.name));
-  const goneTokens = [...removedTokens(shippedDiffs)].filter(
-    (t) => t.length >= 3 && !t.startsWith("-") && !containsToken(headCodeText, t),
-  );
+  const goneTokens = removedCodeTokens.filter((t) => missingAtHead.has(t));
 
   const addedLiterals = new Set(shippedDiffs.flatMap(addedLines).flatMap(extractStringLiterals));
   const removedStrings = [
@@ -654,8 +665,8 @@ export function analyzeDeterministic(
     removedBins: ReadonlySet<string>,
   ): boolean => {
     if (removedBins.size === 0) return false;
-    const survivingBins = headBinsByFlagSpelling.get(token);
-    if (survivingBins === undefined || survivingBins.size === 0) return false;
+    const survivingBins = declaredAtHead(token).bins;
+    if (survivingBins.size === 0) return false;
     for (const rBin of removedBins) {
       if (containsToken(lineText, rBin)) return false;
     }
@@ -709,7 +720,7 @@ export function analyzeDeterministic(
         if (tok === name) return true;
         if (scopes.size === 0) return true;
         for (const scope of scopes) {
-          if (!headFlagSpellingsByScope.get(scope)?.has(tok)) return true;
+          if (!declaredAtHead(tok).scopes.has(scope)) return true;
         }
         return false;
       });
@@ -766,7 +777,7 @@ export function analyzeDeterministic(
         beforeTextByPath.get(removedSp.file) ?? repo.readText(removedSp.file),
         packageDirs,
       );
-      if (headFlagSpellingsByScope.get(scopeInfo.scope)?.has(removedSp.old_flag)) continue;
+      if (declaredAtHead(removedSp.old_flag).scopes.has(scopeInfo.scope)) continue;
       const removedBins = new Set<string>(scopeInfo.bin !== null ? [scopeInfo.bin] : []);
       for (const m of findMentions(content, removedSp.old_flag)) {
         if (m.ignored) continue;
