@@ -962,6 +962,22 @@ export function indexRepo(
         trackedDirs.add(p);
       }
     }
+    const listings = new Map<string, ReadonlySet<string> | null>();
+    const listing = (dir: string): ReadonlySet<string> | null => {
+      let names = listings.get(dir);
+      if (names === undefined) {
+        try {
+          names = realpathSync(dir) === dir ? new Set(readdirSync(dir)) : null;
+        } catch {
+          names = null;
+        }
+        listings.set(dir, names);
+      }
+      return names;
+    };
+    // A case-insensitive disk opens other spellings, and realpathSync on macOS throws for an unreadable file.
+    const isRealPath = (abs: string, mode: number): boolean =>
+      ((mode & 0o444) === 0o444 && listing(dirname(abs))?.has(basename(abs)) === true) || realpathSync(abs) === abs;
     const ordered = [...tracked.filter((e) => !inIgnoredDir(e.path)), ...tracked.filter((e) => inIgnoredDir(e.path))];
     for (const { path: rel, gitlink, symlink } of ordered) {
       if (gitlink) {
@@ -976,9 +992,10 @@ export function indexRepo(
       let usable = false;
       let inTree: "file" | "absent" | "other" = "other";
       try {
-        const isFile = lstatSync(abs).isFile();
+        const st = lstatSync(abs);
+        const isFile = st.isFile();
         inTree = isFile ? "file" : "other";
-        usable = !symlink && isFile && realpathSync(abs) === abs;
+        usable = !symlink && isFile && isRealPath(abs, st.mode);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") inTree = "absent";
         usable = false;
@@ -1065,18 +1082,17 @@ export function indexRepo(
     read(relPath: string, options?: { cache?: boolean }): string | null {
       if (!fileSet.has(relPath)) return null;
       if (cache.has(relPath)) return cache.get(relPath) ?? null;
-      const abs = safeResolve(absRoot, relPath);
+      const abs = join(absRoot, relPath);
       let content: string | null = null;
-      if (abs !== null && abs === join(absRoot, relPath)) {
-        try {
-          const st = lstatSync(abs);
-          if (st.isFile() && st.size <= MAX_INDEXED_FILE_BYTES) {
-            const buf = readFileSync(abs);
-            content = buf.includes(0) ? null : buf.toString("utf8");
-          }
-        } catch {
-          content = null;
+      try {
+        // Checked on every read, because the tree can change after it was indexed.
+        const st = realpathSync(abs) === abs ? lstatSync(abs) : null;
+        if (st?.isFile() && st.size <= MAX_INDEXED_FILE_BYTES) {
+          const buf = readFileSync(abs);
+          content = buf.includes(0) ? null : buf.toString("utf8");
         }
+      } catch {
+        content = null;
       }
       if (options?.cache !== false) cache.set(relPath, content);
       return content;
@@ -1317,6 +1333,10 @@ function underRoot(repo: RepoIndex, abs: string): boolean {
   return [repo.root, ...(repo.rootAliases ?? [])].some((r) => within(r, abs));
 }
 
+function deepest(paths: readonly string[]): number {
+  return paths.reduce((max, path) => Math.max(max, path.split("/").length), 0);
+}
+
 function resolveCitedPathInRepo(repo: RepoIndex, cited: CitedPath): Resolved {
   const p = cited.path;
   const segments = p.split("/").filter((s) => s.length > 0 && s !== ".");
@@ -1341,13 +1361,15 @@ function resolveCitedPathInRepo(repo: RepoIndex, cited: CitedPath): Resolved {
   }
   const unknown = { status: "unindexed", resolvedPath: null, resolution: null } as const;
   const endsWith = (f: string, suffix: string): boolean => f === suffix || f.endsWith(`/${suffix}`);
+  // Longer paths can't match anything, and a report can cite one with tens of thousands of folders.
+  const depth = Math.max(0, ...[repo.files, repo.opaqueFiles, repo.opaqueDirs].map(deepest));
   for (let start = 0; start <= segments.length - 1; start++) {
-    if (repo.isOpaque(segments.slice(start).join("/"))) return unknown;
+    if (repo.isOpaque(segments.slice(start, start + depth).join("/"))) return unknown;
   }
   const opaqueNames = new Set(repo.opaqueFiles.map((f) => f.slice(f.lastIndexOf("/") + 1)));
   if (segments.slice(0, -1).some((seg) => opaqueNames.has(seg))) return unknown;
   let ambiguous = false;
-  for (let start = 0; start <= segments.length - 1; start++) {
+  for (let start = Math.max(0, segments.length - depth); start <= segments.length - 1; start++) {
     const suffix = segments.slice(start).join("/");
     const hits = repo.files.filter((f) => endsWith(f, suffix));
     const hidden = repo.opaqueFiles.some((f) => endsWith(f, suffix));
@@ -1506,12 +1528,19 @@ const DEFINITION_LOOKAHEAD = 20;
  * always gets its definition window.
  */
 export function findDefinitionLine(content: string, name: string, file?: string): number | null {
-  const lines = maskSource(content, file, true).replace(/\n$/, "").split("\n");
+  return definitionLineIn(definitionLines(content, file), name);
+}
+
+function definitionLines(content: string, file?: string): string[] {
+  return maskSource(content, file, true).replace(/\n$/, "").split("\n");
+}
+
+function definitionLineIn(lines: readonly string[], name: string): number | null {
   const word = new RegExp(String.raw`(?<![\w$])${escapeRegExp(name)}(?![\w$])`);
   const definition = definitionPattern(name);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    if (!word.test(line)) continue;
+    if (!line.includes(name) || !word.test(line)) continue;
     const m = definition.exec(lines.slice(i, i + DEFINITION_LOOKAHEAD + 1).join("\n"));
     if (m !== null && m.index < line.length) return i + 1;
   }
@@ -1567,53 +1596,81 @@ export function symbolParts(name: string): string[] {
   return name.split(/\.|::|->/).filter((s) => s.length > 0);
 }
 
-function checkSymbol(repo: RepoIndex, symbol: CitedSymbol, citedFiles: ReadonlySet<string>): SymbolCheck {
+function symbolQuery(symbol: CitedSymbol) {
   const parts = symbolParts(symbol.name);
   const leaf = parts[parts.length - 1] ?? symbol.name;
-  const word = (part: string): RegExp => new RegExp(String.raw`(?<![\w$])${escapeRegExp(part)}(?![\w$])`);
+  const occursIn = (part: string): ((content: string) => boolean) => {
+    const word = new RegExp(String.raw`(?<![\w$])${escapeRegExp(part)}(?![\w$])`);
+    return (content) => content.includes(part) && word.test(content);
+  };
   const rustPath = symbol.name.includes("::") && parts.length >= 2;
   const parent = rustPath ? (parts[parts.length - 2] ?? "") : "";
-  const occurrences = rustPath ? [word(leaf)] : parts.map(word);
-  const parentInPath = (file: string): boolean => file.split(/[/.]/).includes(parent);
-  const foundIn: string[] = [];
-  const definedIn: string[] = [];
-  let unreadableSource = false;
-  let seenOutsideSource = false;
-  let nonSourceBytes = 0;
-  for (const file of repo.files) {
-    const isSource = SOURCE_EXTENSIONS.has(extname(file).toLowerCase());
-    if (!isSource && nonSourceBytes > MAX_NON_SOURCE_SCAN_BYTES) {
-      unreadableSource = true;
-      continue;
-    }
-    const content = isSource ? repo.read(file) : repo.read(file, { cache: false });
-    if (content === null) {
-      if (mayHoldSymbols(file)) unreadableSource = true;
-      continue;
-    }
-    if (!isSource) nonSourceBytes += content.length;
-    if (!occurrences.every((re) => re.test(content))) continue;
-    if (rustPath && !parentInPath(file) && !word(parent).test(content)) continue;
-    if (!isSource) {
-      seenOutsideSource = true;
-      continue;
-    }
-    foundIn.push(file);
-    if (findDefinitionLine(content, leaf, file) !== null) definedIn.push(file);
-  }
-  const external = EXTERNAL_SYMBOLS.has(symbol.name) || EXTERNAL_SYMBOLS.has(leaf);
-  const searchComplete = repo.symbolSearchComplete && !unreadableSource && !seenOutsideSource;
-  const status: SymbolStatus =
-    foundIn.length > 0 ? "found" : external ? "external" : searchComplete ? "missing" : "unindexed";
+  const occurrences = (rustPath ? [leaf] : parts).map(occursIn);
+  const parentOccurs = occursIn(parent);
   return {
-    name: symbol.name,
-    source: symbol.source,
-    status,
-    definedIn: byCodeFileRank(definedIn),
-    foundIn: byCodeFileRank(foundIn).slice(0, 20),
-    inCitedFile: foundIn.some((f) => citedFiles.has(f)),
-    ...(symbol.weak === true ? { weak: true } : {}),
+    symbol,
+    leaf,
+    external: EXTERNAL_SYMBOLS.has(symbol.name) || EXTERNAL_SYMBOLS.has(leaf),
+    foundIn: [] as string[],
+    definedIn: [] as string[],
+    matches: (file: string, content: string): boolean =>
+      occurrences.every((occurs) => occurs(content)) &&
+      (!rustPath || file.split(/[/.]/).includes(parent) || parentOccurs(content)),
   };
+}
+
+function checkSymbols(repo: RepoIndex, symbols: readonly CitedSymbol[], citedFiles: ReadonlySet<string>): SymbolCheck[] {
+  if (symbols.length === 0) return [];
+  const queries = symbols.map(symbolQuery);
+  const nonSource: string[] = [];
+  let searchComplete = repo.symbolSearchComplete;
+  for (const file of repo.files) {
+    if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase())) {
+      nonSource.push(file);
+      continue;
+    }
+    const content = repo.read(file);
+    if (content === null) {
+      if (mayHoldSymbols(file)) searchComplete = false;
+      continue;
+    }
+    let lines: string[] | undefined;
+    for (const query of queries) {
+      if (!query.matches(file, content)) continue;
+      query.foundIn.push(file);
+      lines ??= definitionLines(content, file);
+      if (definitionLineIn(lines, query.leaf) !== null) query.definedIn.push(file);
+    }
+  }
+  // Other files only decide between missing and unindexed, so stop once nothing can still be missing.
+  let absent = queries.filter((query) => query.foundIn.length === 0 && !query.external);
+  let nonSourceBytes = 0;
+  for (const file of nonSource) {
+    if (nonSourceBytes > MAX_NON_SOURCE_SCAN_BYTES) searchComplete = false;
+    if (!searchComplete || absent.length === 0) break;
+    const content = repo.read(file, { cache: false });
+    if (content === null) {
+      if (mayHoldSymbols(file)) searchComplete = false;
+      continue;
+    }
+    nonSourceBytes += content.length;
+    absent = absent.filter((query) => !query.matches(file, content));
+  }
+  const missing = new Set(searchComplete ? absent : []);
+  return queries.map((query) => {
+    const { symbol, foundIn, definedIn } = query;
+    const status: SymbolStatus =
+      foundIn.length > 0 ? "found" : query.external ? "external" : missing.has(query) ? "missing" : "unindexed";
+    return {
+      name: symbol.name,
+      source: symbol.source,
+      status,
+      definedIn: byCodeFileRank(definedIn),
+      foundIn: byCodeFileRank(foundIn).slice(0, 20),
+      inCitedFile: foundIn.some((f) => citedFiles.has(f)),
+      ...(symbol.weak === true ? { weak: true } : {}),
+    };
+  });
 }
 
 const STOPWORDS: ReadonlySet<string> = new Set([
@@ -1791,7 +1848,7 @@ export function verifyReport(report: ParsedReport, repo: RepoIndex, policy: Secu
   });
 
   const citedFiles = new Set(paths.flatMap((p) => (p.resolvedPath !== null ? [p.resolvedPath] : [])));
-  const symbols = report.symbols.map((s) => checkSymbol(repo, s, citedFiles));
+  const symbols = checkSymbols(repo, report.symbols, citedFiles);
 
   for (const p of paths.filter(isCountedPath)) {
     if (p.status === "missing") {

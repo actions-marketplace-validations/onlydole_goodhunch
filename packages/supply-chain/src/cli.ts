@@ -1,17 +1,18 @@
 #!/usr/bin/env bun
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createLiveJevRunner, runUrl, type JevRunner } from "@goodhunch/core";
-import { parseUnifiedDiff } from "./diff.ts";
-import { analyzeDiff } from "./deterministic.ts";
+import { parseUnifiedDiff, type DiffFile } from "./diff.ts";
+import { analyzeDiff, classifyPath } from "./deterministic.ts";
 import { buildSupplyChainCheckRun, buildSupplyChainInlineFindings, buildSupplyChainStatus } from "./feedback.ts";
 import { createGhActionFetcher, parseActionRepo, type ActionEvidence } from "./action-verify.ts";
 import { ApprovalInputError, findMaintainerApproval, type MaintainerApproval } from "./approval.ts";
 import { gitBlobSource, gitRevisionBinding, treeBlobSource, type BlobSource } from "./structure.ts";
 import type { PackageEvidence } from "./deterministic.ts";
 import { DEFAULT_GATE_CONFIG, runGate, type GateConfig } from "./gate.ts";
+import { createNpmDownloader, type DownloadLimits } from "./npm-download.ts";
 import { buildPackageDiffDetailed, IntegrityError } from "./package-diff.ts";
 import { renderAnnotations, renderMarkdownSummary } from "./report.ts";
 import { renderRichSummary, type SummaryContext } from "./summary.ts";
@@ -168,6 +169,7 @@ export interface CliIo {
   readonly stderr: (text: string) => void;
   readonly env: NodeJS.ProcessEnv;
   readonly stdin: () => string;
+  readonly downloadLimits?: DownloadLimits;
 }
 
 const defaultIo: CliIo = {
@@ -194,13 +196,22 @@ const BLOB_OPTIONS = {
   "head-rev": { type: "string" },
 } as const;
 
-function bindingFrom(values: { repo?: string | undefined; "base-rev"?: string | undefined; "head-rev"?: string | undefined }) {
+/** Matches what the analysis reads from blobs. A file missing here still works, with its own git calls. */
+function filesReadWhole(files: readonly DiffFile[]): DiffFile[] {
+  const kinds = new Set(["workflow", "manifest", "lockfile", "source"]);
+  return files.filter((f) => !f.binary && (kinds.has(classifyPath(f.path)) || /\.(?:map|d\.[cm]?ts)$/i.test(f.path)));
+}
+
+function bindingFrom(
+  values: { repo?: string | undefined; "base-rev"?: string | undefined; "head-rev"?: string | undefined },
+  files: readonly DiffFile[],
+) {
   const base = values["base-rev"];
   const head = values["head-rev"];
   if ((base === undefined) !== (head === undefined)) throw new UsageError("--base-rev and --head-rev go together");
   if (base === undefined || head === undefined) return null;
   if (values.repo === undefined) throw new UsageError("--base-rev and --head-rev need --repo");
-  return gitRevisionBinding(values.repo, base, head);
+  return gitRevisionBinding(values.repo, base, head, filesReadWhole(files));
 }
 
 const FULL_SHA1 = /^[0-9a-f]{40}$/;
@@ -273,9 +284,9 @@ function readActionEvidence(path: string): ActionEvidence[] {
   return out;
 }
 
-function blobSourceFrom(values: { repo?: string | undefined; tree?: string[] | undefined }): BlobSource | null {
+function blobSourceFrom(values: { repo?: string | undefined; tree?: string[] | undefined }, files: readonly DiffFile[]): BlobSource | null {
   if (values.repo !== undefined && values.tree !== undefined) throw new UsageError("use --repo or --tree, not both");
-  if (values.repo !== undefined) return gitBlobSource(values.repo);
+  if (values.repo !== undefined) return gitBlobSource(values.repo, filesReadWhole(files).flatMap((f) => [f.oldBlob, f.newBlob]));
   if (values.tree !== undefined) return treeBlobSource(...values.tree);
   return null;
 }
@@ -344,6 +355,7 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
   const config = configFrom(values);
   const { runner, mode } = chooseRunner(values, io.env);
   const diffs = values.diff.map((d) => readDiff(d, io.stdin));
+  const prFiles = diffs.flatMap((d) => parseUnifiedDiff(d, "pr"));
   const packageDiffs = (values["package-diff"] ?? []).map((d) => readDiff(d, io.stdin));
   const actionDiffs = (values["action-diff"] ?? []).map((d) => readDiff(d, io.stdin));
   const report = await runGate({
@@ -357,8 +369,8 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
     config,
     xray: values.xray ? true : values["xray-on-risk"] ? "on-risk" : false,
     inputGaps: values.incomplete ?? [],
-    blobs: blobSourceFrom(values),
-    verifyFile: bindingFrom(values),
+    blobs: blobSourceFrom(values, prFiles),
+    verifyFile: bindingFrom(values, prFiles),
     evidence: values.evidence !== undefined ? readEvidence(values.evidence) : values.repo !== undefined ? [] : null,
     approval,
     pullRequest: {
@@ -382,8 +394,7 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
     writeFileSync(values["status-json"], `${JSON.stringify(buildSupplyChainStatus(report), null, 2)}\n`);
   }
   if (values["inline-review"] !== undefined) {
-    const parsedPrDiff = diffs.flatMap((d) => parseUnifiedDiff(d, "pr"));
-    writeFileSync(values["inline-review"], `${JSON.stringify(buildSupplyChainInlineFindings(report, parsedPrDiff, ctx), null, 2)}\n`);
+    writeFileSync(values["inline-review"], `${JSON.stringify(buildSupplyChainInlineFindings(report, prFiles, ctx), null, 2)}\n`);
   }
   if (values["annotations-out"] !== undefined) {
     writeFileSync(values["annotations-out"], renderAnnotations(report).map((line) => `${line}\n`).join(""));
@@ -517,7 +528,7 @@ async function bumpsCommand(args: string[], io: CliIo): Promise<number> {
   const limit = numberOption(values.limit, "limit") ?? 50;
   const files = values.diff.flatMap((d) => parseUnifiedDiff(readDiff(d, io.stdin)));
   const seen = new Set<string>();
-  for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values), verifyFile: bindingFrom(values) }).bumps) {
+  for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values, files), verifyFile: bindingFrom(values, files) }).bumps) {
     if (bump.source !== "lockfile") continue;
     const sri = (value: string | null | undefined) => (value ? value.trim().split(/\s+/).join(",") : "-");
     const line = `${bump.name}@${bump.from} ${bump.name}@${bump.to} ${sri(bump.fromIntegrity)} ${sri(bump.integrity)}`;
@@ -530,21 +541,6 @@ async function bumpsCommand(args: string[], io: CliIo): Promise<number> {
     io.stdout(`${line}\n`);
   }
   return 0;
-}
-
-const SAFE_NPM_SPEC = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$/;
-
-async function npmPackTarball(spec: string, destDir: string): Promise<string | null> {
-  if (!SAFE_NPM_SPEC.test(spec)) return null;
-  mkdirSync(destDir, { recursive: true });
-  const proc = Bun.spawn(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", destDir, spec], {
-    stdout: "ignore",
-    stderr: "pipe",
-  });
-  const code = await proc.exited;
-  if (code !== 0) return null;
-  const tgz = readdirSync(destDir).find((f) => f.endsWith(".tgz"));
-  return tgz === undefined ? null : join(destDir, tgz);
 }
 
 interface ParsedBumpTask {
@@ -583,7 +579,7 @@ async function diffBumpsCommand(args: string[], io: CliIo): Promise<number> {
   const gaps: string[] = [];
 
   try {
-    for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values), verifyFile: bindingFrom(values) }).bumps) {
+    for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values, files), verifyFile: bindingFrom(values, files) }).bumps) {
       if (bump.source !== "lockfile") continue;
       const sri = (value: string | null | undefined) => (value ? value.trim().split(/\s+/).join(",") : "-");
       const fromIntegrity = sri(bump.fromIntegrity);
@@ -623,6 +619,7 @@ async function diffBumpsCommand(args: string[], io: CliIo): Promise<number> {
   try {
     let cursor = 0;
     const workers = Math.min(concurrency, tasks.length);
+    const download = createNpmDownloader(io.downloadLimits);
     await Promise.all(
       Array.from({ length: workers }, async () => {
         while (true) {
@@ -631,8 +628,8 @@ async function diffBumpsCommand(args: string[], io: CliIo): Promise<number> {
           const task = tasks[i]!;
           const work = join(rootWork, `pkg-${i}`);
           const [oldTgz, newTgz] = await Promise.all([
-            npmPackTarball(task.fromSpec, join(work, "old")),
-            npmPackTarball(task.toSpec, join(work, "new")),
+            download(task.fromSpec, join(work, "old")),
+            download(task.toSpec, join(work, "new")),
           ]);
           if (oldTgz === null || newTgz === null) {
             results[i] = { diff: "", evidence: null, gap: `npm-pack:${task.toSpec}` };

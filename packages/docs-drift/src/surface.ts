@@ -4186,6 +4186,7 @@ export function matchFactsToDoc(
   maxChecksPerDoc = 8,
   options: MatchFactsOptions = {},
 ): MatchedFactCheck[] {
+  if (facts.length === 0) return [];
   const content = isHtmlDocPath(docPath) ? extractHtmlText(docContent) : docContent;
   const docLines = content.split("\n");
   const sections = parseDocSections(docPath, docContent);
