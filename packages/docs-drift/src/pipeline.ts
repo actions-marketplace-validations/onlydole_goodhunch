@@ -1,4 +1,4 @@
-import { JEV_INPUT_USD_PER_MILLION, type JevCallMetadata, type JevRunner } from "@goodhunch/core";
+import { evaluateSafely, JEV_INPUT_USD_PER_MILLION, withDeadline, type JevCallMetadata, type JevRunner } from "@goodhunch/core";
 import { analyzeDeterministic, docsWithErrors, type AssetParityRule, type DeterministicAnalysis } from "./deterministic.ts";
 import type { FileDiff } from "./diff.ts";
 import type { RepoSnapshot } from "./repo.ts";
@@ -46,6 +46,7 @@ export interface DocsDriftOptions {
   readonly concurrency?: number;
   readonly textTimeoutMs?: number;
   readonly visualTimeoutMs?: number;
+  readonly jevDeadlineMs?: number;
   readonly log?: (message: string) => void;
 }
 
@@ -59,6 +60,8 @@ export const MAX_SCREENSHOTS = 25;
 /** About 96 full-HD pairs fit, or five pairs at the PNG decoder's own 40 million pixel limit. */
 export const MAX_SCREENSHOT_PIXELS = 400_000_000;
 export const MAX_ANALYZED_SCREENSHOTS = 200;
+/** Fits two 60 second `Retry-After` waits and ends well before the workflow kills the job at 10 minutes. */
+export const JEV_DEADLINE_MS = 240_000;
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && Buffer.compare(a, b) === 0;
@@ -125,6 +128,29 @@ export interface DocsDriftReport {
   readonly visualSkipped: readonly SkippedVisual[];
   readonly cost: CostSummary;
   readonly log: readonly string[];
+}
+
+function withSharedDeadline(runner: JevRunner, deadlineMs: number): JevRunner {
+  const start = performance.now();
+  // A timer can fire just before the clock reaches the deadline, so the first expiry ends the run for every call.
+  let over = false;
+  return {
+    evaluate(request, options) {
+      const callStart = performance.now();
+      const expired = () => {
+        over = true;
+        return {
+          ok: false as const,
+          error: `overall Jev deadline of ${deadlineMs} ms exceeded`,
+          status: undefined,
+          latencyMs: Math.round(performance.now() - callStart),
+        };
+      };
+      const remainingMs = start + deadlineMs - callStart;
+      if (over || remainingMs <= 0) return Promise.resolve(expired());
+      return withDeadline((signal) => evaluateSafely(runner, request, { ...options, signal }), remainingMs, expired);
+    },
+  };
 }
 
 function collectMeta(text: readonly TextDriftResult[], visual: readonly VisualDriftResult[]): JevCallMetadata[] {
@@ -306,7 +332,7 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
       visualSkipped.push({ doc: input.doc, line: input.line, imagePath: input.imagePath, reason: "jev-not-run", changedRatio });
     }
   } else {
-    const runner = options.runner!;
+    const runner = withSharedDeadline(options.runner!, options.jevDeadlineMs ?? JEV_DEADLINE_MS);
     const concurrency = options.concurrency ?? 8;
     [text, visual] = await Promise.all([
       evaluateTextDriftBatch(textInputs, {
