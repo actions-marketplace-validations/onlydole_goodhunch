@@ -902,9 +902,31 @@ function normalizeRelPath(baseDir: string, specifier: string): string {
 const RUNTIME_REF_PATTERNS: readonly RegExp[] = [
   /\brequire(?:\.resolve)?\s*\(\s*['"`]([^'"`\n]+)['"`]\s*\)/g,
   /\bimport\s*\(\s*['"`]([^'"`\n]+)['"`]\s*\)/g,
-  /(?:^|[;\n])\s*import\s+(?!type\b)(?:[^'"`\n]+?\s+from\s+)?['"`]([^'"`\n]+)['"`]/gm,
-  /(?:^|[;\n])\s*export\s+(?!type\b)[^'"`\n]+?\s+from\s+['"`]([^'"`\n]+)['"`]/gm,
 ];
+
+const STATEMENT_REF_PATTERNS: ReadonlyArray<readonly [keyword: string, pattern: RegExp]> = [
+  ["import", /import\s+(?!type\b)(?:[^'"`\n]+?\s+from\s+)?['"`]([^'"`\n]+)['"`]/y],
+  ["export", /export\s+(?!type\b)[^'"`\n]+?\s+from\s+['"`]([^'"`\n]+)['"`]/y],
+];
+
+/** Same matches as prefixing `pattern` with `(?:^|[;\n])\s*`, which rescans a run of blank lines once per line. */
+function statementSpecifiers(text: string, keyword: string, pattern: RegExp): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (let at = text.indexOf(keyword); at !== -1; at = text.indexOf(keyword, from)) {
+    from = at + keyword.length;
+    let start = at;
+    let newline = false;
+    while (start > 0 && !newline && /\s/.test(text[start - 1]!)) newline = /[\n\r\u2028\u2029]/.test(text[--start]!);
+    if (!newline && start > 0 && text[start - 1] !== ";") continue;
+    pattern.lastIndex = at;
+    const m = pattern.exec(text);
+    if (m === null) continue;
+    from = pattern.lastIndex;
+    out.push(m[1]!);
+  }
+  return out;
+}
 
 const MANIFEST_TYPE_ONLY_LINE = /^\s*"(?:types|typings|typesVersions)"\s*:/;
 const MANIFEST_STRING_PATH = /"(\.{1,2}\/[^"\\]+|[^"\\]+\.(?:[cm]?[jt]sx?|map|d\.[cm]?ts|json|snap|ya?ml))"/g;
@@ -962,13 +984,13 @@ export function collectRuntimeReferences(files: readonly DiffFile[]): Set<string
       .join("\n");
     const stripped = JS_TS_FILE.test(file.path) ? stripJsComments(rawText) : null;
     const scanTexts = stripped?.ok && stripped.text !== rawText ? [stripped.text, rawText] : [rawText];
-    for (const pattern of RUNTIME_REF_PATTERNS) {
-      const global = new RegExp(pattern.source, pattern.flags);
-      for (const m of scanTexts.flatMap((t) => [...t.matchAll(global)])) {
-        const spec = m[1];
-        if (spec !== undefined && (spec.startsWith("./") || spec.startsWith("../") || spec.includes("/"))) {
-          recordCandidate(baseDir, spec);
-        }
+    for (const text of scanTexts) {
+      const specs = [
+        ...RUNTIME_REF_PATTERNS.flatMap((pattern) => [...text.matchAll(pattern)].map((m) => m[1]!)),
+        ...STATEMENT_REF_PATTERNS.flatMap(([keyword, pattern]) => statementSpecifiers(text, keyword, pattern)),
+      ];
+      for (const spec of specs) {
+        if (spec.startsWith("./") || spec.startsWith("../") || spec.includes("/")) recordCandidate(baseDir, spec);
       }
     }
   }
@@ -1895,6 +1917,7 @@ function collectExactSignatures(lines: readonly string[], pattern: RegExp): Map<
   const exact = new Map<string, number>();
   const global = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
   for (const text of lines) {
+    if (text.search(pattern) === -1) continue;
     let seen = 0;
     for (const m of text.matchAll(global)) {
       if (++seen > MAX_MATCHES_PER_LINE) break;
@@ -1914,6 +1937,7 @@ function matchWithBudget(
   budget: Map<string, number>,
   skipEmptyCall?: RegExp,
 ): MatchOutcome {
+  if (text.search(pattern) === -1) return "none";
   const global = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
   let seen = 0;
   let cancelled = false;
@@ -2178,6 +2202,8 @@ export interface AnalyzeOptions {
    * GitHub Actions SHA bump needs a matching verified record or SC020 floors the decision at review.
    */
   readonly actionEvidence?: readonly ActionEvidence[] | null;
+  /** `collectRuntimeReferences` of these same files, when the caller already has it. */
+  readonly runtimeRefs?: ReadonlySet<string>;
 }
 
 export interface PackageEvidence {
@@ -2273,7 +2299,7 @@ export function analyzeDiff(files: readonly DiffFile[], options: AnalyzeOptions 
   const manifestsAfter = new Map<string, ManifestModel>();
   const lockRoots: { file: DiffFile; before: LockModel | null; model: LockModel; dirs: readonly string[] }[] = [];
   const yarnAliasDrops: { file: DiffFile; model: LockModel; dropped: readonly DroppedYarnAlias[] }[] = [];
-  const runtimeRefs = collectRuntimeReferences(files);
+  const runtimeRefs = options.runtimeRefs ?? collectRuntimeReferences(files);
   const deferredActionCode: { file: DiffFile; added: readonly DiffLine[] }[] = [];
   const verifiedPackageDataBlobs = collectVerifiedDataBlobs(options.evidence, null);
   const provenRegistryIntegrities = new Map<string, Set<string>>();
