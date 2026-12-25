@@ -107,7 +107,6 @@ export interface DocsDriftReport {
     readonly deterministicNotices: number;
     readonly flagged: number;
     readonly uncertain: number;
-    /** Checks that came back clear. A failed check is only in `failedOpen`, though its band is `clear` too. */
     readonly clear: number;
     readonly failedOpen: number;
     readonly screenshotPairs: number;

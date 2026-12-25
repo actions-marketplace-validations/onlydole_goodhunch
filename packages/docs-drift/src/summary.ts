@@ -77,7 +77,6 @@ function resultCell(r: TextDriftResult | VisualDriftResult): string {
   return r.status === "failed" ? `**${resultLabel(r)}**` : bandCell(r.decision.band);
 }
 
-/** Failed checks sort after the ones for review and before the clear ones. */
 function resultRank(r: TextDriftResult | VisualDriftResult): number {
   return r.status === "failed" ? 1.5 : BAND_RANK[r.decision.band];
 }

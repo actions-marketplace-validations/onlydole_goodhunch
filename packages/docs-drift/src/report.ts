@@ -6,7 +6,7 @@ import { VISUAL_CHECK_LABELS, type VisualDriftResult } from "./visual-drift.ts";
 
 const BAND_LABEL = { flag: "FLAG", uncertain: "REVIEW", clear: "CLEAR" } as const;
 
-/** The label a reader sees. A failed check keeps the `clear` band so it never blocks, but Jev never cleared it. */
+/** A failed check keeps the `clear` band so it never blocks, but Jev never cleared it. */
 export function resultLabel(r: TextDriftResult | VisualDriftResult): "FLAG" | "REVIEW" | "CLEAR" | "FAILED OPEN" {
   return r.status === "failed" ? "FAILED OPEN" : BAND_LABEL[r.decision.band];
 }

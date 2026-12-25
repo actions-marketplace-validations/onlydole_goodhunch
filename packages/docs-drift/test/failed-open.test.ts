@@ -19,7 +19,6 @@ const always: FailWhen = () => true;
 const textOnly: FailWhen = (_, options) => options?.enableImages !== true;
 const imagesOnly: FailWhen = (_, options) => options?.enableImages === true;
 
-/** The offline stub, except that every request `failWhen` picks gets no answer. */
 function failing(failWhen: FailWhen): JevRunner {
   const stub = createDocsDriftStubRunner();
   return {
@@ -42,7 +41,6 @@ async function run(id: string, failWhen: FailWhen, freshBytes?: Uint8Array) {
   return { fixture, report, markdown: renderMarkdown(report), rich: renderRichSummary(report, { failOn: "flag" }) };
 }
 
-/** Every line that mentions `path` in either report, apart from the log lines under Failed open. */
 function linesFor(path: string, ...reports: string[]): string[] {
   return reports.flatMap((r) => r.split("\n")).filter((l) => l.includes(path) && !l.includes("Jev check failed open ("));
 }
@@ -86,7 +84,6 @@ describe("a check Jev never answered shows only as failed open", () => {
     expect(clearList).not.toContain("README.md");
     expect(linesFor("README.md", markdown, rich)).toHaveLength(3);
     for (const line of linesFor("README.md", markdown, rich)) expect(line).toContain("FAILED OPEN");
-    // The failed doc sorts ahead of the clear one.
     const details = rich.slice(rich.indexOf("Text drift ·"));
     expect(details.indexOf("README.md")).toBeLessThan(details.indexOf("docs/metrics.md"));
   });

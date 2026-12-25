@@ -72,7 +72,6 @@ export interface ReplaySample {
 }
 
 export interface ReplayDomain {
-  /** Leaves out failed-open samples, which have no score. */
   readonly metrics: ShadowReplayMetrics;
   /** Tie collapse over model-scored samples only (Jev or stub). Deterministic 0s and 1s are excluded. */
   readonly modelTieCollapse: TieCollapseReport;
