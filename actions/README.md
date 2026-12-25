@@ -12,10 +12,10 @@ None of these workflows posts model-generated prose. The actions and workflows w
 
 ## Before you start
 
-Every target below pins the full 40-character commit SHA for `v1.1.2`, with the release version in a comment. To verify or upgrade to a newer release, look up the commit of the tag you want to run.
+Every target below pins the full 40-character commit SHA for `v1.1.3`, with the release version in a comment. To verify or upgrade to a newer release, look up the commit of the tag you want to run.
 
 ```sh
-git ls-remote https://github.com/onlydole/goodhunch 'refs/tags/v1.1.2^{}' refs/tags/v1.1.2
+git ls-remote https://github.com/onlydole/goodhunch 'refs/tags/v1.1.3^{}' refs/tags/v1.1.3
 ```
 
 The line that ends in `^{}` is the commit of an annotated tag. A lightweight tag prints one line, and that line is the commit. Update the SHA in every snippet when you upgrade, and keep the version comment in step with it. A tag or a branch name can move, and a full SHA can't. The reusable workflows check out the tool from the same commit you pin, so one SHA pins both the workflow and the code that runs next to your key.
@@ -23,14 +23,14 @@ The line that ends in `^{}` is the commit of an annotated tag. A lightweight tag
 These are every reference you can pin. The first is the GitHub Marketplace listing, which runs docs-drift with optional Jev checks, commit statuses, named check runs, and inline review comments.
 
 ```text
-uses: onlydole/goodhunch@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
-uses: onlydole/goodhunch/actions/docs-drift-deterministic@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
-uses: onlydole/goodhunch/actions/supply-chain@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
-uses: onlydole/goodhunch/actions/sec-triage@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
-uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
-uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
-uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
-uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
+uses: onlydole/goodhunch@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
+uses: onlydole/goodhunch/actions/docs-drift-deterministic@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
+uses: onlydole/goodhunch/actions/supply-chain@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
+uses: onlydole/goodhunch/actions/sec-triage@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
+uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
+uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
+uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
+uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
 ```
 
 The root action (`onlydole/goodhunch`) accepts every input of `actions/docs-drift-deterministic` plus optional `typesafe-api-key`, `fresh-captures`, `commit-status`, `status-context`, `check-run`, `check-name`, `inline-comments`, `sticky-comment`, and `github-token`. `actions/supply-chain` and `actions/sec-triage` let you drop those checks directly into any existing workflow step. On public repositories, `actions/sec-triage` defaults to `step-summary: private` so full maintainer analysis stays on the runner (`summary_path` and `report_path`) and public job summaries show only the lane and a generic handoff. The reusable workflows aren't on the Marketplace, because GitHub lists only actions. Lockfiles and the organization SHA pinning policy don't cover a reusable workflow call either, so the full SHA in its `uses` line is the only pin it gets.
@@ -66,7 +66,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: onlydole/goodhunch/actions/docs-drift-deterministic@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
+      - uses: onlydole/goodhunch/actions/docs-drift-deterministic@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
 ```
 
 The action writes the checklist to the job summary, prints annotations on the diff, and sets two outputs. `has_errors` is `true` when a deterministic check found an error, and `report_path` is the JSON report on the runner. The action's inputs are `repo`, `base`, `exclude`, `doc-globs`, `asset-parity`, `fail-on`, and `bun-version`, and the defaults fit the workflow above. `doc-globs` takes one glob per line, such as `site/**/*.html`, for docs outside `docs/`. `asset-parity` names a manifest of copied doc assets, which the action reads from a trusted base commit so a pull request can't edit or delete its own rules. On `pull_request` and `merge_group` events that commit is the event's base SHA. Other events have no base commit the pull request can't pick, because a pull request can make `HEAD` a merge commit whose `HEAD^1` it owns, so the action doesn't check parity there. When no trusted manifest is found, the report says parity wasn't checked and the check run is neutral. The reusable stage 2 workflow takes the same two settings as `doc_globs` and `asset_parity`.
@@ -88,7 +88,7 @@ jobs:
       checks: write
       contents: write
       pull-requests: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
+    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
     with:
       workflow_run_id: ${{ github.event.workflow_run.id }}
       head_sha: ${{ github.event.workflow_run.head_sha }}
@@ -136,7 +136,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
+    uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 ```
@@ -172,7 +172,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
+    uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@fb9a52ff7b5636d124177573dc6ab282cf28565a # v1.1.3
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 ```
