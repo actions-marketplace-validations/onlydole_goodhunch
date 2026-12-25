@@ -34,11 +34,58 @@ export function gitBlobHash(bytes: Uint8Array): string {
   return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
-export function gitBlobSource(repo: string): BlobSource {
+const FULL_HASH = /^[0-9a-f]{40}$/;
+
+/** Lazy fetching is off so objects a partial clone lacks are only fetched by the per-object calls, as needed. */
+function catFileBatch(repo: string, mode: "--batch-check" | "--batch", names: readonly string[], maxBuffer: number): Buffer | null {
+  if (names.length === 0) return null;
+  const env = { ...process.env, GIT_NO_LAZY_FETCH: "1" };
+  const result = spawnSync("git", ["-C", repo, "cat-file", mode], { input: `${names.join("\n")}\n`, maxBuffer, env });
+  return result.status === 0 ? result.stdout : null;
+}
+
+function blobInfo(repo: string, names: readonly string[]): Map<string, { hash: string; size: number }> {
+  const found = new Map<string, { hash: string; size: number }>();
+  const rows = catFileBatch(repo, "--batch-check", names, MAX_BLOB_BYTES)?.toString("latin1").split("\n") ?? [];
+  if (rows.length !== names.length + 1 || rows.at(-1) !== "") return found;
+  for (const [i, name] of names.entries()) {
+    const row = /^([0-9a-f]{40}) blob (\d+)$/.exec(rows[i]!);
+    if (row !== null) found.set(name, { hash: row[1]!, size: Number(row[2]) });
+  }
+  return found;
+}
+
+function readBlobs(repo: string, hashes: readonly string[]): Map<string, Uint8Array> {
+  const wanted: Array<{ hash: string; size: number }> = [];
+  let total = 0;
+  for (const [name, info] of blobInfo(repo, hashes)) {
+    if (info.hash !== name || total + info.size > MAX_BLOB_BYTES) continue;
+    total += info.size;
+    wanted.push(info);
+  }
+  const reply = catFileBatch(repo, "--batch", wanted.map((w) => w.hash), MAX_BLOB_BYTES + wanted.length * 100);
+  const blobs = new Map<string, Uint8Array>();
+  if (reply === null) return blobs;
+  let at = 0;
+  for (const { hash, size } of wanted) {
+    const header = `${hash} blob ${size}\n`;
+    const start = at + header.length;
+    if (reply.toString("latin1", at, start) !== header || reply[start + size] !== 0x0a) return new Map();
+    blobs.set(hash, reply.subarray(start, start + size));
+    at = start + size + 1;
+  }
+  return at === reply.length ? blobs : new Map();
+}
+
+export function gitBlobSource(repo: string, expected: Iterable<string | null> = []): BlobSource {
+  let batch: Map<string, Uint8Array> | null = null;
   return {
     label: `git ${repo}`,
     read(hash) {
       if (!/^[0-9a-f]{7,40}$/.test(hash)) return null;
+      batch ??= readBlobs(repo, [...new Set(expected)].filter((h) => h !== null && FULL_HASH.test(h) && !NULL_BLOB.test(h)) as string[]);
+      const known = batch.get(hash);
+      if (known !== undefined) return known;
       const result = spawnSync("git", ["-C", repo, "cat-file", "blob", hash], { maxBuffer: MAX_BLOB_BYTES });
       return result.status === 0 ? new Uint8Array(result.stdout) : null;
     },
@@ -69,8 +116,17 @@ export function treeBlobSource(...roots: string[]): BlobSource {
   };
 }
 
-export function gitRevisionBinding(repo: string, base: string, head: string): (file: DiffFile) => string | null {
-  const resolve = (rev: string, path: string): string | null => {
+export function gitRevisionBinding(repo: string, base: string, head: string, expected: readonly DiffFile[] = []): (file: DiffFile) => string | null {
+  let batch: Map<string, { hash: string }> | null = null;
+  const lookUpExpected = () => {
+    // Git can normalize a non-ASCII argument but not stdin, and a newline would split a name.
+    const names = expected.flatMap((f) => [`${base}:${f.oldPath ?? f.path}`, `${head}:${f.path}`]).filter((n) => /^[0-9a-f]{40}:[\x20-\x7e]+$/.test(n));
+    return blobInfo(repo, [...new Set(names)]);
+  };
+  const resolve = (rev: string, path: string, expect: string | null): string | null => {
+    batch ??= lookUpExpected();
+    // A batched id can only confirm the diff, so any disagreement is asked again on its own.
+    if (expect !== null && batch.get(`${rev}:${path}`)?.hash === expect) return expect;
     const result = spawnSync("git", ["-C", repo, "rev-parse", "--verify", "--quiet", `${rev}:${path}`], { encoding: "utf8" });
     return result.status === 0 ? result.stdout.trim() : null;
   };
@@ -83,8 +139,8 @@ export function gitRevisionBinding(repo: string, base: string, head: string): (f
     if (!/^[0-9a-f]{40}$/.test(file.oldBlob) || !/^[0-9a-f]{40}$/.test(file.newBlob)) return "blob ids are abbreviated, build the diff with --full-index";
     const expectOld = NULL_BLOB.test(file.oldBlob) ? null : file.oldBlob;
     const expectNew = NULL_BLOB.test(file.newBlob) ? null : file.newBlob;
-    const actualOld = resolve(base, file.oldPath ?? file.path);
-    const actualNew = resolve(head, file.path);
+    const actualOld = resolve(base, file.oldPath ?? file.path, expectOld);
+    const actualNew = resolve(head, file.path, expectNew);
     if (actualOld !== expectOld) return `old blob is not ${base}:${file.oldPath ?? file.path}`;
     if (actualNew !== expectNew) return `new blob is not ${head}:${file.path}`;
     return null;
