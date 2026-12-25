@@ -145,7 +145,7 @@ jobs:
   prune:
     permissions:
       contents: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@9b5918c16d12d13c8531b4335f5077e6b436ed98 # v1.1.1
+    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
     with:
       days: "14"
 ```
