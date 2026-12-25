@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -12,6 +12,7 @@ import { ApprovalInputError, findMaintainerApproval, type MaintainerApproval } f
 import { gitBlobSource, gitRevisionBinding, treeBlobSource, type BlobSource } from "./structure.ts";
 import type { PackageEvidence } from "./deterministic.ts";
 import { DEFAULT_GATE_CONFIG, runGate, type GateConfig } from "./gate.ts";
+import { createNpmDownloader, type DownloadLimits } from "./npm-download.ts";
 import { buildPackageDiffDetailed, IntegrityError } from "./package-diff.ts";
 import { renderAnnotations, renderMarkdownSummary } from "./report.ts";
 import { renderRichSummary, type SummaryContext } from "./summary.ts";
@@ -168,6 +169,7 @@ export interface CliIo {
   readonly stderr: (text: string) => void;
   readonly env: NodeJS.ProcessEnv;
   readonly stdin: () => string;
+  readonly downloadLimits?: DownloadLimits;
 }
 
 const defaultIo: CliIo = {
@@ -541,21 +543,6 @@ async function bumpsCommand(args: string[], io: CliIo): Promise<number> {
   return 0;
 }
 
-const SAFE_NPM_SPEC = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$/;
-
-async function npmPackTarball(spec: string, destDir: string): Promise<string | null> {
-  if (!SAFE_NPM_SPEC.test(spec)) return null;
-  mkdirSync(destDir, { recursive: true });
-  const proc = Bun.spawn(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", destDir, spec], {
-    stdout: "ignore",
-    stderr: "pipe",
-  });
-  const code = await proc.exited;
-  if (code !== 0) return null;
-  const tgz = readdirSync(destDir).find((f) => f.endsWith(".tgz"));
-  return tgz === undefined ? null : join(destDir, tgz);
-}
-
 interface ParsedBumpTask {
   readonly name: string;
   readonly fromVersion: string;
@@ -632,6 +619,7 @@ async function diffBumpsCommand(args: string[], io: CliIo): Promise<number> {
   try {
     let cursor = 0;
     const workers = Math.min(concurrency, tasks.length);
+    const download = createNpmDownloader(io.downloadLimits);
     await Promise.all(
       Array.from({ length: workers }, async () => {
         while (true) {
@@ -640,8 +628,8 @@ async function diffBumpsCommand(args: string[], io: CliIo): Promise<number> {
           const task = tasks[i]!;
           const work = join(rootWork, `pkg-${i}`);
           const [oldTgz, newTgz] = await Promise.all([
-            npmPackTarball(task.fromSpec, join(work, "old")),
-            npmPackTarball(task.toSpec, join(work, "new")),
+            download(task.fromSpec, join(work, "old")),
+            download(task.toSpec, join(work, "new")),
           ]);
           if (oldTgz === null || newTgz === null) {
             results[i] = { diff: "", evidence: null, gap: `npm-pack:${task.toSpec}` };

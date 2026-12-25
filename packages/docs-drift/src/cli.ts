@@ -448,13 +448,16 @@ async function commandSmoke(argv: string[]): Promise<number> {
     m === null
       ? `${label}: failed (${err ?? "no response"})`
       : `${label}: model ${m.model}  latency ${m.latencyMs}ms  input tokens ${m.inputTokens ?? "unreported"}  output tokens ${m.outputTokens ?? "unreported"}  cost ${m.estimatedCostUsd === null ? "unknown" : `$${m.estimatedCostUsd.toFixed(6)}`}  request ${m.requestId ?? "n/a"}`;
+  const shownBand = (r: typeof text | typeof visual) => (r.status === "failed" ? "failed open" : r.decision.band);
+  const noBoxReason =
+    visual.status === "failed" ? "not sent, the visual check failed open" : visual.decision.band === "clear" ? "not needed, all checks clear" : null;
   const lines = [
     "docs-drift smoke  live api.typesafe.ai",
     metaLine("text  ", text.meta, text.error),
     metaLine("visual", visual.meta.checks, visual.error),
-    metaLine("box   ", visual.meta.boxes, visual.checks?.find((c) => c.boxError !== null)?.boxError ?? (visual.decision.band === "clear" ? "not needed, all checks clear" : null)),
-    `text   band ${text.decision.band}  p ${text.probability?.toFixed(3) ?? "n/a"}  top ${text.topCheck ?? "n/a"}`,
-    `visual band ${visual.decision.band}  p ${visual.probability?.toFixed(3) ?? "n/a"}`,
+    metaLine("box   ", visual.meta.boxes, visual.checks?.find((c) => c.boxError !== null)?.boxError ?? noBoxReason),
+    `text   band ${shownBand(text)}  p ${text.probability?.toFixed(3) ?? "n/a"}  top ${text.topCheck ?? "n/a"}`,
+    `visual band ${shownBand(visual)}  p ${visual.probability?.toFixed(3) ?? "n/a"}`,
     ...(visual.checks ?? []).map(
       (c) => `  ${c.key.padEnd(20)} p ${c.probability.toFixed(3)}  ${c.decision.band}${c.box ? `  box ${JSON.stringify(c.box)} confidence ${c.boxConfidence ?? "null"}` : ""}`,
     ),
