@@ -952,15 +952,15 @@
 
       <div class="action-grid">
         <div class="action-card">
-          <code>onlydole/goodhunch@9b5918c16d12d13c8531b4335f5077e6b436ed98 # v1.1.1</code>
+          <code>onlydole/goodhunch@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2</code>
           <p>Drop-in docs-drift GitHub Action with secretless deterministic checks, optional Jev scoring, commit statuses, named check runs, and inline review comments.</p>
         </div>
         <div class="action-card">
-          <code>onlydole/goodhunch/actions/supply-chain@9b5918c16d12d13c8531b4335f5077e6b436ed98 # v1.1.1</code>
+          <code>onlydole/goodhunch/actions/supply-chain@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2</code>
           <p>Drop-in dependency gate action with parallel tarball diffing, commit statuses, named check runs, and opt-in inline diff comments.</p>
         </div>
         <div class="action-card">
-          <code>onlydole/goodhunch/actions/sec-triage@9b5918c16d12d13c8531b4335f5077e6b436ed98 # v1.1.1</code>
+          <code>onlydole/goodhunch/actions/sec-triage@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2</code>
           <p>Drop-in security report router action that labels issues fail-closed and keeps full maintainer analysis off public job summaries by default.</p>
         </div>
       </div>
@@ -991,7 +991,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@9b5918c16d12d13c8531b4335f5077e6b436ed98 # v1.1.1
+    uses: onlydole/goodhunch/.github/workflows/reusable-supply-chain.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}</pre></div>
 
@@ -1010,7 +1010,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: onlydole/goodhunch/actions/docs-drift-deterministic@9b5918c16d12d13c8531b4335f5077e6b436ed98 # v1.1.1</pre></div>
+      - uses: onlydole/goodhunch/actions/docs-drift-deterministic@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2</pre></div>
 
         <div class="wf-panel is-hidden" id="wf-panel-2" role="tabpanel" aria-labelledby="wf-tab-2" tabindex="0" data-panel=".github/workflows/docs-drift-jev.yml"><pre class="code-block" data-adopt-file=".github/workflows/docs-drift-jev.yml">name: docs-drift jev
 on:
@@ -1026,7 +1026,7 @@ jobs:
       checks: write
       contents: write
       pull-requests: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@9b5918c16d12d13c8531b4335f5077e6b436ed98 # v1.1.1
+    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-jev.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
     with:
       workflow_run_id: ${{ github.event.workflow_run.id }}
       head_sha: ${{ github.event.workflow_run.head_sha }}
@@ -1046,12 +1046,12 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@9b5918c16d12d13c8531b4335f5077e6b436ed98 # v1.1.1
+    uses: onlydole/goodhunch/.github/workflows/reusable-sec-triage.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
     secrets:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}</pre></div>
 
         <div class="yaml-note">
-          Every snippet above pins the full commit SHA for <code>v1.1.1</code>. See <a href="https://github.com/onlydole/goodhunch/blob/main/actions/README.md">actions/README.md</a> for every input and option.
+          Every snippet above pins the full commit SHA for <code>v1.1.2</code>. See <a href="https://github.com/onlydole/goodhunch/blob/main/actions/README.md">actions/README.md</a> for every input and option.
         </div>
       </div>
     </section>
