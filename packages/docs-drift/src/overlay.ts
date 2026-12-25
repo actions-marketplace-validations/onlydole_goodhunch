@@ -654,9 +654,11 @@ export function renderSvgOverlay(fresh: Uint8Array, result: VisualDriftResult, o
     );
   }
   const summary =
-    result.probability === null
-      ? `${result.imagePath}  ${result.decision.band.toUpperCase()}  ${result.status}`
-      : `${result.imagePath}  ${result.decision.band.toUpperCase()}  p ${result.probability.toFixed(2)}`;
+    result.status === "failed"
+      ? `${result.imagePath}  FAILED OPEN`
+      : result.probability === null
+        ? `${result.imagePath}  ${result.decision.band.toUpperCase()}  ${result.status}`
+        : `${result.imagePath}  ${result.decision.band.toUpperCase()}  p ${result.probability.toFixed(2)}`;
   const caption = options.caption === undefined ? summary : `${summary}  ${options.caption}`;
   parts.push(
     `<rect x="0" y="${height}" width="${width}" height="${footer}" fill="#111827"/>`,

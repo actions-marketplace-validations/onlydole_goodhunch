@@ -53,7 +53,7 @@ Run the replay from the repo root, with no API key, to send 13 fixture pull requ
 
 3. **Screenshots go through a pixel diff before Jev.** `src/visual-drift.ts` hashes each stored screenshot and its fresh capture, and skips Jev when they're identical or when a same-size PNG pair differs in 0.05% of pixels or fewer. The rest go to `jev-preview` as Composable Images through `withAssets` with the `TypeSafe-Danger-Zone-Images: true` header, with four `noul` questions about layout shift, changed labels, truncated text, and lost contrast. Eligible checks that don't route to `clear` share a second request with `box` questions over the fresh capture, and a box can still come back missing or invalid. A `box` answer always returns a location, so the `noul` probability decides the band and the box only points at the spot. Box localization for the layout and label checks needs pixel-diff regions, which come only from two PNGs with the same dimensions.
 4. **Two thresholds route every score.** The router in `@goodhunch/core` sends a routing score under 0.30 to `clear`, 0.75 or higher to `flag`, and anything between to `uncertain`, which the replay counts as `review`. Each individual `noul` answer is a probability, while the combined `min` and `max` numbers are routing scores. The highest combined check score decides a doc's band. Change the cutoffs with `--low` and `--high`.
-5. **Jev failures fail open and say so.** Docs drift is advisory, so a timeout, an HTTP error, or a probability outside `[0, 1]` routes that doc to `clear`, records the error, logs a line, and lists the doc under **Failed open** in the report.
+5. **Jev failures fail open and say so.** Docs drift is advisory, so a timeout, an HTTP error, or a probability outside `[0, 1]` never blocks the PR. The run records the error, logs a line, and lists the doc as failed open in the report, never as clear.
 
 [How it works](docs/how-it-works.md) has the full finding table, candidate rules, `--xray` ablation, overlay output, and failure rules.
 
@@ -145,7 +145,7 @@ jobs:
   prune:
     permissions:
       contents: write
-    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@d1d0e53413269da848e4cc4b0ba8565beb6bb93c # v1.1.0
+    uses: onlydole/goodhunch/.github/workflows/reusable-docs-drift-prune.yml@2fba3a63223bece06877272d9b8c40dfc90c67cb # v1.1.2
     with:
       days: "14"
 ```
