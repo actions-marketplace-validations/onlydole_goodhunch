@@ -21,7 +21,7 @@ import {
 } from "@goodhunch/core";
 import pkg from "../package.json" with { type: "json" };
 import type { DocsDriftReport } from "./pipeline.ts";
-import { describeFinding } from "./report.ts";
+import { describeFinding, resultLabel } from "./report.ts";
 import { SURFACE_CHANGE_LABELS, type TextDriftResult } from "./text-drift.ts";
 import { VISUAL_CHECK_LABELS, type VisualDriftResult } from "./visual-drift.ts";
 
@@ -73,6 +73,15 @@ function bandCell(band: keyof typeof BAND): string {
   return band === "clear" ? BAND[band] : `**${BAND[band]}**`;
 }
 
+function resultCell(r: TextDriftResult | VisualDriftResult): string {
+  return r.status === "failed" ? `**${resultLabel(r)}**` : bandCell(r.decision.band);
+}
+
+/** Failed checks sort after the ones for review and before the clear ones. */
+function resultRank(r: TextDriftResult | VisualDriftResult): number {
+  return r.status === "failed" ? 1.5 : BAND_RANK[r.decision.band];
+}
+
 function topCheck(r: VisualDriftResult): { label: string; p: number; band: keyof typeof BAND } | null {
   const checks = [...(r.checks ?? [])].sort((a, b) => b.probability - a.probability);
   const top = checks[0];
@@ -98,18 +107,14 @@ function signalCell(r: VisualDriftResult): string {
 function screenshotsInOrder(report: DocsDriftReport): VisualDriftResult[] {
   return report.visual
     .map((r, i) => ({ r, i }))
-    .sort((a, b) => {
-      const fa = a.r.status === "failed" ? 1.5 : BAND_RANK[a.r.decision.band];
-      const fb = b.r.status === "failed" ? 1.5 : BAND_RANK[b.r.decision.band];
-      return fa - fb || a.i - b.i;
-    })
+    .sort((a, b) => resultRank(a.r) - resultRank(b.r) || a.i - b.i)
     .map((x) => x.r);
 }
 
 function textInOrder(report: DocsDriftReport): TextDriftResult[] {
   return report.text
     .map((r, i) => ({ r, i }))
-    .sort((a, b) => BAND_RANK[a.r.decision.band] - BAND_RANK[b.r.decision.band] || a.i - b.i)
+    .sort((a, b) => resultRank(a.r) - resultRank(b.r) || a.i - b.i)
     .map((x) => x.r);
 }
 
@@ -156,8 +161,8 @@ function modeNote(report: DocsDriftReport): string | null {
 
 function screenshotDetails(ctx: SummaryContext, r: VisualDriftResult, n: number, open: boolean): string {
   const top = topCheck(r);
-  const summary = `<b>${n}. ${htmlCode(r.imagePath)}</b> · ${BAND[r.decision.band]}${
-    r.status === "failed" ? " · failed open" : top === null ? "" : ` · ${top.label.toLowerCase()} <code>${p2(top.p)}</code>`
+  const summary = `<b>${n}. ${htmlCode(r.imagePath)}</b> · ${resultLabel(r)}${
+    top === null ? "" : ` · ${top.label.toLowerCase()} <code>${p2(top.p)}</code>`
   }`;
   const body: string[] = [];
   const images = ctx.images?.[r.imagePath];
@@ -256,7 +261,7 @@ export function renderRichSummary(report: DocsDriftReport, ctx: SummaryContext =
       tcode(r.imagePath),
       pixelCell(r),
       signalCell(r),
-      bandCell(r.decision.band),
+      resultCell(r),
     ]);
     for (const skip of report.visualSkipped) {
       const why = skip.reason === "no-fresh-capture" ? "No fresh capture" : skip.reason === "too-large" ? "Over the 20 MB limit" : "Jev not run";
@@ -272,7 +277,7 @@ export function renderRichSummary(report: DocsDriftReport, ctx: SummaryContext =
     out.push(table(["", "Doc", "Screenshot", "Pixel change", "Top signal", "Band"], rows, ["center", "left", "left", "right", "left", "center"]), "");
   }
 
-  const texts = textInOrder(report).filter((r) => r.decision.band !== "clear");
+  const texts = textInOrder(report).filter((r) => r.decision.band !== "clear" || r.status === "failed");
   if (texts.length > 0 || report.textSkipped.length > 0) {
     out.push("### Docs", "");
     const rows = texts.map((r, i) => {
@@ -282,7 +287,7 @@ export function renderRichSummary(report: DocsDriftReport, ctx: SummaryContext =
         fileRef(ctx, r.doc, fc?.matchedLines[0] ?? null, { table: true }),
         fc === null ? (r.status === "failed" ? "Jev failed open, not scored" : "n/a") : `${SURFACE_CHANGE_LABELS[fc.kind]} ${tcode(fc.subject, 120)}`,
         p2(r.probability),
-        bandCell(r.decision.band),
+        resultCell(r),
       ];
     });
     for (const skip of report.textSkipped) {
@@ -397,7 +402,7 @@ function textDetails(ctx: SummaryContext, report: DocsDriftReport): string {
   }
   const rows = textInOrder(report).flatMap((r) =>
     (r.factChecks ?? []).length === 0
-      ? [[fileRef(ctx, r.doc, null, { table: true }), r.status === "failed" ? "Jev failed open" : "n/a", "", p2(r.probability), bandCell(r.decision.band)]]
+      ? [[fileRef(ctx, r.doc, null, { table: true }), r.status === "failed" ? "Jev failed open" : "n/a", "", p2(r.probability), resultCell(r)]]
       : [...(r.factChecks ?? [])]
           .sort((a, b) => b.probability - a.probability)
           .map((fc) => [
@@ -423,7 +428,7 @@ function howDecided(report: DocsDriftReport): string {
     }`,
     report.mode === "deterministic-only"
       ? "2. Jev didn't run in this mode."
-      : `2. ${report.mode === "stub" ? "The offline stub" : `Jev ${model}`} scored ${plural(report.text.length, "candidate doc")} and ${plural(scored, "changed screenshot")}, and drew a box around the top flagged region of each screenshot.`,
+      : `2. ${report.mode === "stub" ? "The offline stub" : `Jev ${model}`} scored ${plural(report.text.filter((r) => r.status !== "failed").length, "candidate doc")} and ${plural(scored, "changed screenshot")}, and drew a box around the top flagged region of each screenshot.`,
     `3. Scores below ${report.thresholds.low.toFixed(2)} clear, scores at or above ${report.thresholds.high.toFixed(2)} flag, and the rest go to a person.`,
     "4. A Jev error or timeout fails open. The item then shows as not scored, never as clear.",
   ];

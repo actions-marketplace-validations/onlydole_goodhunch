@@ -107,6 +107,7 @@ export interface DocsDriftReport {
     readonly deterministicNotices: number;
     readonly flagged: number;
     readonly uncertain: number;
+    /** Checks that came back clear. A failed check is only in `failedOpen`, though its band is `clear` too. */
     readonly clear: number;
     readonly failedOpen: number;
     readonly screenshotPairs: number;
@@ -327,7 +328,8 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
     ]);
   }
 
-  const bands = [...text, ...visual].map((r) => r.decision.band);
+  const results = [...text, ...visual];
+  const bands = results.map((r) => r.decision.band);
   const models = [
     ...new Set(
       collectMeta(text, visual)
@@ -351,8 +353,8 @@ export async function runDocsDrift(options: DocsDriftOptions): Promise<DocsDrift
       deterministicNotices: analysis.findings.filter((f) => f.severity === "notice").length,
       flagged: bands.filter((b) => b === "flag").length,
       uncertain: bands.filter((b) => b === "uncertain").length,
-      clear: bands.filter((b) => b === "clear").length,
-      failedOpen: [...text, ...visual].filter((r) => r.status === "failed").length,
+      clear: results.filter((r) => r.decision.band === "clear" && r.status !== "failed").length,
+      failedOpen: results.filter((r) => r.status === "failed").length,
       screenshotPairs: visualInputs.length,
       skippedDocs: analysis.skippedDocs.length,
     },

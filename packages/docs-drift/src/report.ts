@@ -6,6 +6,11 @@ import { VISUAL_CHECK_LABELS, type VisualDriftResult } from "./visual-drift.ts";
 
 const BAND_LABEL = { flag: "FLAG", uncertain: "REVIEW", clear: "CLEAR" } as const;
 
+/** The label a reader sees. A failed check keeps the `clear` band so it never blocks, but Jev never cleared it. */
+export function resultLabel(r: TextDriftResult | VisualDriftResult): "FLAG" | "REVIEW" | "CLEAR" | "FAILED OPEN" {
+  return r.status === "failed" ? "FAILED OPEN" : BAND_LABEL[r.decision.band];
+}
+
 function code(value: string): string {
   const flat = value.replace(/[\r\n]+/g, " ");
   const longest = Math.max(0, ...[...flat.matchAll(/`+/g)].map((m) => m[0].length));
@@ -59,9 +64,9 @@ export function describeFinding(f: DeterministicFinding): string {
 }
 
 function textLine(r: TextDriftResult): string {
-  const head = `${code(r.doc)} ${BAND_LABEL[r.decision.band]}`;
+  const head = `${code(r.doc)} ${resultLabel(r)}`;
   if (r.status === "skipped") return `${head} · Jev not run`;
-  if (r.status === "failed") return `${head} · failed open · ${text(r.error ?? "unknown error")}`;
+  if (r.status === "failed") return `${head} · ${text(r.error ?? "unknown error")}`;
   const top =
     r.topFactCheck === null
       ? ""
@@ -96,9 +101,10 @@ function textDetails(r: TextDriftResult): string[] {
 }
 
 function visualLine(r: VisualDriftResult): string {
-  const head = `${code(r.imagePath)} in ${code(`${r.doc}:${r.line}`)} ${BAND_LABEL[r.decision.band]}`;
+  const head = `${code(r.imagePath)} in ${code(`${r.doc}:${r.line}`)} ${resultLabel(r)}`;
   if (r.status === "unchanged") return `${head} · ${text(r.decision.reason)}`;
-  if (r.status === "invalid-image" || r.status === "failed") return `${head} · ${r.status} · ${text(r.error ?? "")}`;
+  if (r.status === "invalid-image") return `${head} · ${r.status} · ${text(r.error ?? "")}`;
+  if (r.status === "failed") return `${head} · ${text(r.error ?? "unknown error")}`;
   return `${head} p ${p2(r.probability)}`;
 }
 
@@ -188,10 +194,12 @@ export function renderMarkdown(report: DocsDriftReport, options: MarkdownOptions
   }
 
   const actionable = report.text.filter((r) => r.decision.band !== "clear");
-  const clear = report.text.filter((r) => r.decision.band === "clear");
+  const failed = report.text.filter((r) => r.status === "failed");
+  const clear = report.text.filter((r) => r.decision.band === "clear" && r.status !== "failed");
   if (report.text.length > 0 || report.textSkipped.length > 0) {
     lines.push("### Text drift", "");
     for (const r of actionable) lines.push(`- [ ] ${textLine(r)}`, ...textDetails(r));
+    for (const r of failed) lines.push(`- ${textLine(r)}`, ...textDetails(r));
     for (const skip of report.textSkipped) {
       lines.push(`- ${code(skip.doc)} Jev skipped · ${skip.reason === "deterministic-error" ? "deterministic error already reported" : "Jev not run"}`);
     }
