@@ -1204,8 +1204,10 @@ function unbump(value: unknown, bumps: readonly { name: string; from: string; to
   const swapString = (text: string, key?: string) => {
     let out = text;
     for (const b of bumps) {
-      const ref = new RegExp(`(^|[^\\w@/.-])${escape(b.name)}@${escape(b.to)}(?![\\w.+-])`, "g");
-      out = out.replace(ref, (_m, lead: string) => `${lead}${b.name}@${b.from}`);
+      if (out.includes(`${b.name}@${b.to}`)) {
+        const ref = new RegExp(`(^|[^\\w@/.-])${escape(b.name)}@${escape(b.to)}(?![\\w.+-])`, "g");
+        out = out.replace(ref, (_m, lead: string) => `${lead}${b.name}@${b.from}`);
+      }
       const owner = key ?? only;
       if (owner === b.name && (out === b.to || out.startsWith(`${b.to}(`))) out = `${b.from}${out.slice(b.to.length)}`;
     }

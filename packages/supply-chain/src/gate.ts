@@ -466,9 +466,9 @@ export function buildJevState(
   blobs?: BlobSource | null,
   evidence?: readonly PackageEvidence[] | null,
   actionEvidence?: readonly ActionEvidence[] | null,
+  runtimeRefs: ReadonlySet<string> = collectRuntimeReferences(files),
 ): { state: { [key: string]: ContentValue }; changeKind: ChangeKind; omittedHunks: string[]; chars: number } {
   const changeKind = determineChangeKind(files);
-  const runtimeRefs = collectRuntimeReferences(files);
   const verifiedDataBlobs = collectVerifiedDataBlobs(evidence, actionEvidence, verifiedActionPairsForBumps(deterministic.bumps));
   const workflowFiles = files.filter((f) => fileScope(f) === "repo" && classifyPath(f.path, "repo") === "workflow");
   const manifestFiles = files.filter((f) => classifyPath(f.path, fileScope(f)) === "manifest");
@@ -823,7 +823,9 @@ export async function runGate(params: RunGateParams): Promise<GateReport> {
   const actionDiffs: string[] = [...(params.actionDiffs ?? [])];
 
   if (params.actionFetcher !== null && params.actionFetcher !== undefined) {
-    const initial = analyzeDiff(prFiles, {
+    // Only workflow files can hold the action bumps this pass collects. Every file is analyzed below.
+    const workflowFiles = prFiles.filter((f) => classifyPath(f.path, fileScope(f)) === "workflow");
+    const initial = analyzeDiff(workflowFiles, {
       ...(config.policy !== undefined ? { policy: config.policy } : {}),
       blobs: params.blobs ?? null,
       requireStructure: params.requireStructure ?? true,
@@ -862,6 +864,7 @@ export async function runGate(params: RunGateParams): Promise<GateReport> {
     ...(params.packageDiffs ?? []).flatMap((d) => parseUnifiedDiff(d, "package")),
     ...actionDiffs.flatMap((d) => parseUnifiedDiff(d, "package")),
   ];
+  const runtimeRefs = collectRuntimeReferences(files);
   const deterministic = analyzeDiff(files, {
     ...(config.policy !== undefined ? { policy: config.policy } : {}),
     blobs: params.blobs ?? null,
@@ -869,6 +872,7 @@ export async function runGate(params: RunGateParams): Promise<GateReport> {
     verifyFile: params.verifyFile ?? null,
     evidence: params.evidence ?? null,
     actionEvidence,
+    runtimeRefs,
   });
   const reasons: string[] = [];
   let decision: RiskTier = "auto-merge-safe";
@@ -898,6 +902,7 @@ export async function runGate(params: RunGateParams): Promise<GateReport> {
     params.blobs ?? null,
     params.evidence ?? null,
     actionEvidence,
+    runtimeRefs,
   );
   const questions = buildGateQuestions(built.changeKind);
   const requestChars = built.chars + JSON.stringify(questions).length;
