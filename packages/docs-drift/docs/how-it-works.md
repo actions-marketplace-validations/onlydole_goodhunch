@@ -110,7 +110,7 @@ The pixel diff and PNG annotation decode 8-bit, non-interlaced PNGs. JPEG screen
 
 ## Failure handling
 
-Docs drift is advisory, so every Jev call fails open. A timeout, an HTTP error, or a probability outside `[0, 1]` routes that doc to `clear`, records the error on the result, writes a line to the run log, and shows up under **Failed open** in the Markdown report. A failed `box` call keeps the `noul` results and marks each missing box with the error. A failed xray run leaves the main result untouched, and each failed section ablation gets its own log line and a count in the Markdown report. When an overlay or annotated PNG fails to render, the CLI logs a line, skips that file, and still writes the reports.
+Docs drift is advisory, so every Jev call fails open. A timeout, an HTTP error, or a probability outside `[0, 1]` routes that doc to `clear`, records the error on the result, writes a line to the run log, and shows up under **Failed open** in the Markdown report. All Jev calls in a run share one deadline of 240 seconds, retries, `box` calls, and xray included. Checks that finished by then keep their results, and any check cut off or not yet started fails open with the deadline as its reason, so a stalled Jev can't cost you the whole report. A failed `box` call keeps the `noul` results and marks each missing box with the error. A failed xray run leaves the main result untouched, and each failed section ablation gets its own log line and a count in the Markdown report. When an overlay or annotated PNG fails to render, the CLI logs a line, skips that file, and still writes the reports.
 
 ## Shadow replay
 
