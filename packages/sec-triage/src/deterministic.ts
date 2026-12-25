@@ -1333,6 +1333,10 @@ function underRoot(repo: RepoIndex, abs: string): boolean {
   return [repo.root, ...(repo.rootAliases ?? [])].some((r) => within(r, abs));
 }
 
+function deepest(paths: readonly string[]): number {
+  return paths.reduce((max, path) => Math.max(max, path.split("/").length), 0);
+}
+
 function resolveCitedPathInRepo(repo: RepoIndex, cited: CitedPath): Resolved {
   const p = cited.path;
   const segments = p.split("/").filter((s) => s.length > 0 && s !== ".");
@@ -1357,13 +1361,15 @@ function resolveCitedPathInRepo(repo: RepoIndex, cited: CitedPath): Resolved {
   }
   const unknown = { status: "unindexed", resolvedPath: null, resolution: null } as const;
   const endsWith = (f: string, suffix: string): boolean => f === suffix || f.endsWith(`/${suffix}`);
+  // Longer paths can't match anything, and a report can cite one with tens of thousands of folders.
+  const depth = Math.max(0, ...[repo.files, repo.opaqueFiles, repo.opaqueDirs].map(deepest));
   for (let start = 0; start <= segments.length - 1; start++) {
-    if (repo.isOpaque(segments.slice(start).join("/"))) return unknown;
+    if (repo.isOpaque(segments.slice(start, start + depth).join("/"))) return unknown;
   }
   const opaqueNames = new Set(repo.opaqueFiles.map((f) => f.slice(f.lastIndexOf("/") + 1)));
   if (segments.slice(0, -1).some((seg) => opaqueNames.has(seg))) return unknown;
   let ambiguous = false;
-  for (let start = 0; start <= segments.length - 1; start++) {
+  for (let start = Math.max(0, segments.length - depth); start <= segments.length - 1; start++) {
     const suffix = segments.slice(start).join("/");
     const hits = repo.files.filter((f) => endsWith(f, suffix));
     const hidden = repo.opaqueFiles.some((f) => endsWith(f, suffix));
