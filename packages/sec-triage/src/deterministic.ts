@@ -929,7 +929,6 @@ export function indexRepo(
       }
     }
     const listings = new Map<string, ReadonlySet<string> | null>();
-    // The names in a directory that no symlink leads to, or null.
     const listing = (dir: string): ReadonlySet<string> | null => {
       let names = listings.get(dir);
       if (names === undefined) {
@@ -942,10 +941,7 @@ export function indexRepo(
       }
       return names;
     };
-    // The same answer as realpathSync(abs) === abs for a regular file, with one realpath per
-    // directory. The name has to match the listing byte for byte, because a case-insensitive disk
-    // also opens other spellings. realpathSync throws on a file it can't open on macOS, so a file
-    // that isn't readable by everyone still goes through it.
+    // A case-insensitive disk opens other spellings, and realpathSync on macOS throws for an unreadable file.
     const isRealPath = (abs: string, mode: number): boolean =>
       ((mode & 0o444) === 0o444 && listing(dirname(abs))?.has(basename(abs)) === true) || realpathSync(abs) === abs;
     const ordered = [...tracked.filter((e) => !inIgnoredDir(e.path)), ...tracked.filter((e) => inIgnoredDir(e.path))];
@@ -1055,7 +1051,7 @@ export function indexRepo(
       const abs = join(absRoot, relPath);
       let content: string | null = null;
       try {
-        // Checked again on every read, because the tree can change after it was indexed.
+        // Checked on every read, because the tree can change after it was indexed.
         const st = realpathSync(abs) === abs ? lstatSync(abs) : null;
         if (st?.isFile() && st.size <= MAX_INDEXED_FILE_BYTES) {
           const buf = readFileSync(abs);
@@ -1606,8 +1602,7 @@ function checkSymbols(repo: RepoIndex, symbols: readonly CitedSymbol[], citedFil
       if (definitionLineIn(lines, query.leaf) !== null) query.definedIn.push(file);
     }
   }
-  // Other files only decide whether a symbol no source file has is missing or unindexed, so the
-  // search stops once nothing can still be missing.
+  // Other files only decide between missing and unindexed, so stop once nothing can still be missing.
   let absent = queries.filter((query) => query.foundIn.length === 0 && !query.external);
   let nonSourceBytes = 0;
   for (const file of nonSource) {
