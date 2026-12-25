@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createLiveJevRunner, runUrl, type JevRunner } from "@goodhunch/core";
-import { parseUnifiedDiff } from "./diff.ts";
-import { analyzeDiff } from "./deterministic.ts";
+import { parseUnifiedDiff, type DiffFile } from "./diff.ts";
+import { analyzeDiff, classifyPath } from "./deterministic.ts";
 import { buildSupplyChainCheckRun, buildSupplyChainInlineFindings, buildSupplyChainStatus } from "./feedback.ts";
 import { createGhActionFetcher, parseActionRepo, type ActionEvidence } from "./action-verify.ts";
 import { ApprovalInputError, findMaintainerApproval, type MaintainerApproval } from "./approval.ts";
@@ -196,13 +196,22 @@ const BLOB_OPTIONS = {
   "head-rev": { type: "string" },
 } as const;
 
-function bindingFrom(values: { repo?: string | undefined; "base-rev"?: string | undefined; "head-rev"?: string | undefined }) {
+/** Matches what the analysis reads from blobs. A file missing here still works, with its own git calls. */
+function filesReadWhole(files: readonly DiffFile[]): DiffFile[] {
+  const kinds = new Set(["workflow", "manifest", "lockfile", "source"]);
+  return files.filter((f) => !f.binary && (kinds.has(classifyPath(f.path)) || /\.(?:map|d\.[cm]?ts)$/i.test(f.path)));
+}
+
+function bindingFrom(
+  values: { repo?: string | undefined; "base-rev"?: string | undefined; "head-rev"?: string | undefined },
+  files: readonly DiffFile[],
+) {
   const base = values["base-rev"];
   const head = values["head-rev"];
   if ((base === undefined) !== (head === undefined)) throw new UsageError("--base-rev and --head-rev go together");
   if (base === undefined || head === undefined) return null;
   if (values.repo === undefined) throw new UsageError("--base-rev and --head-rev need --repo");
-  return gitRevisionBinding(values.repo, base, head);
+  return gitRevisionBinding(values.repo, base, head, filesReadWhole(files));
 }
 
 const FULL_SHA1 = /^[0-9a-f]{40}$/;
@@ -275,9 +284,9 @@ function readActionEvidence(path: string): ActionEvidence[] {
   return out;
 }
 
-function blobSourceFrom(values: { repo?: string | undefined; tree?: string[] | undefined }): BlobSource | null {
+function blobSourceFrom(values: { repo?: string | undefined; tree?: string[] | undefined }, files: readonly DiffFile[]): BlobSource | null {
   if (values.repo !== undefined && values.tree !== undefined) throw new UsageError("use --repo or --tree, not both");
-  if (values.repo !== undefined) return gitBlobSource(values.repo);
+  if (values.repo !== undefined) return gitBlobSource(values.repo, filesReadWhole(files).flatMap((f) => [f.oldBlob, f.newBlob]));
   if (values.tree !== undefined) return treeBlobSource(...values.tree);
   return null;
 }
@@ -346,6 +355,7 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
   const config = configFrom(values);
   const { runner, mode } = chooseRunner(values, io.env);
   const diffs = values.diff.map((d) => readDiff(d, io.stdin));
+  const prFiles = diffs.flatMap((d) => parseUnifiedDiff(d, "pr"));
   const packageDiffs = (values["package-diff"] ?? []).map((d) => readDiff(d, io.stdin));
   const actionDiffs = (values["action-diff"] ?? []).map((d) => readDiff(d, io.stdin));
   const report = await runGate({
@@ -359,8 +369,8 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
     config,
     xray: values.xray ? true : values["xray-on-risk"] ? "on-risk" : false,
     inputGaps: values.incomplete ?? [],
-    blobs: blobSourceFrom(values),
-    verifyFile: bindingFrom(values),
+    blobs: blobSourceFrom(values, prFiles),
+    verifyFile: bindingFrom(values, prFiles),
     evidence: values.evidence !== undefined ? readEvidence(values.evidence) : values.repo !== undefined ? [] : null,
     approval,
     pullRequest: {
@@ -384,8 +394,7 @@ async function gateCommand(args: string[], io: CliIo): Promise<number> {
     writeFileSync(values["status-json"], `${JSON.stringify(buildSupplyChainStatus(report), null, 2)}\n`);
   }
   if (values["inline-review"] !== undefined) {
-    const parsedPrDiff = diffs.flatMap((d) => parseUnifiedDiff(d, "pr"));
-    writeFileSync(values["inline-review"], `${JSON.stringify(buildSupplyChainInlineFindings(report, parsedPrDiff, ctx), null, 2)}\n`);
+    writeFileSync(values["inline-review"], `${JSON.stringify(buildSupplyChainInlineFindings(report, prFiles, ctx), null, 2)}\n`);
   }
   if (values["annotations-out"] !== undefined) {
     writeFileSync(values["annotations-out"], renderAnnotations(report).map((line) => `${line}\n`).join(""));
@@ -519,7 +528,7 @@ async function bumpsCommand(args: string[], io: CliIo): Promise<number> {
   const limit = numberOption(values.limit, "limit") ?? 50;
   const files = values.diff.flatMap((d) => parseUnifiedDiff(readDiff(d, io.stdin)));
   const seen = new Set<string>();
-  for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values), verifyFile: bindingFrom(values) }).bumps) {
+  for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values, files), verifyFile: bindingFrom(values, files) }).bumps) {
     if (bump.source !== "lockfile") continue;
     const sri = (value: string | null | undefined) => (value ? value.trim().split(/\s+/).join(",") : "-");
     const line = `${bump.name}@${bump.from} ${bump.name}@${bump.to} ${sri(bump.fromIntegrity)} ${sri(bump.integrity)}`;
@@ -570,7 +579,7 @@ async function diffBumpsCommand(args: string[], io: CliIo): Promise<number> {
   const gaps: string[] = [];
 
   try {
-    for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values), verifyFile: bindingFrom(values) }).bumps) {
+    for (const bump of analyzeDiff(files, { blobs: blobSourceFrom(values, files), verifyFile: bindingFrom(values, files) }).bumps) {
       if (bump.source !== "lockfile") continue;
       const sri = (value: string | null | undefined) => (value ? value.trim().split(/\s+/).join(",") : "-");
       const fromIntegrity = sri(bump.fromIntegrity);

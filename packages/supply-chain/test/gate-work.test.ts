@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import type { ActionFetcher } from "../src/action-verify.ts";
 import { analyzeDiff, collectRuntimeReferences } from "../src/deterministic.ts";
 import { parseUnifiedDiff } from "../src/diff.ts";
@@ -63,19 +65,22 @@ describe("the gate does each piece of work once", () => {
     expect(report.deterministic.findings.map((f) => f.rule)).toContain("SC006");
   });
 
-  test("runtime references are collected once per run", async () => {
-    const original = RegExp.prototype[Symbol.matchAll];
-    let scans = 0;
-    RegExp.prototype[Symbol.matchAll] = function (this: RegExp, text: string) {
-      if (this.source.startsWith("\\brequire(?:\\.resolve)?")) scans += 1;
-      return original.call(this, text);
-    };
-    try {
+  test("runtime references are collected once per run", () => {
+    // Bun runs regexes slower for the rest of a process once this method is patched, so it gets its own process.
+    const script = `
+      import { runGate } from ${JSON.stringify(join(import.meta.dir, "../src/gate.ts"))};
+      import { fileDiff } from ${JSON.stringify(join(import.meta.dir, "helpers.ts"))};
+      const original = RegExp.prototype[Symbol.matchAll];
+      let scans = 0;
+      RegExp.prototype[Symbol.matchAll] = function (text) {
+        if (this.source.startsWith("\\\\brequire(?:\\\\.resolve)?")) scans += 1;
+        return original.call(this, text);
+      };
       await runGate({ diffs: [], packageDiffs: [fileDiff("node_modules/k/a.js", ["a()"], ["b()"])], runner: null, mode: "test" });
-    } finally {
-      RegExp.prototype[Symbol.matchAll] = original;
-    }
-    expect(scans).toBe(1);
+      console.log(scans);
+    `;
+    const child = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" });
+    expect([child.stdout, child.stderr]).toEqual(["1\n", ""]);
   });
 
   test("clean code lines build no regexes of their own", () => {
