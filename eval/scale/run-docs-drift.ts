@@ -139,7 +139,7 @@ async function auditRepo(spec: RepoSpec) {
     const text = (rep.text ?? []).filter((d: any) => d.status !== "not-candidate" && !d.skipped);
     const flags = text.filter((d: any) => (d.decision?.band ?? d.band) === "flag");
     const reviews = text.filter((d: any) => (d.decision?.band ?? d.band) === "uncertain");
-    const clears = text.filter((d: any) => (d.decision?.band ?? d.band) === "clear");
+    const clears = text.filter((d: any) => (d.decision?.band ?? d.band) === "clear" && d.status !== "failed");
     const dropped = rep.deterministic?.droppedCandidates?.length ?? rep.summary?.droppedCandidates ?? 0;
     const cost = rep.cost?.reportedCostUsd ?? 0;
     const tokens = rep.cost?.reportedInputTokens ?? 0;
