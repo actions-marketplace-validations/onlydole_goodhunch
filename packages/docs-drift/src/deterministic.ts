@@ -906,7 +906,7 @@ export function analyzeDeterministic(
       if (file !== undefined && factChecks.length > 0) reasons.push({ kind: "colocated", file });
     }
 
-    const snippets = codeText(content);
+    const snippets = goneTokens.length > 0 ? codeText(content) : "";
     const tokenHits = goneTokens.filter((t) => containsToken(snippets, t));
     for (const token of tokenHits) {
       const lines = findMentions(content, token)

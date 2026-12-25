@@ -820,14 +820,37 @@ function parseGoTopLevelDecls(
   return { packageVars, structFlagSetFields };
 }
 
+type GoFileParse = ReturnType<typeof scanGoCodeLines> &
+  ReturnType<typeof parseGoImports> & { readonly topLevel: ReturnType<typeof parseGoTopLevelDecls> };
+
+/** Parses by file text, shared read-only, because every changed Go file needs its whole package parsed. */
+const goFileParses = new Map<string, GoFileParse>();
+const MAX_KEPT_GO_CHARS = 16_000_000;
+let keptGoChars = 0;
+
+function parseGoFile(text: string): GoFileParse {
+  let parse = goFileParses.get(text);
+  if (parse === undefined) {
+    const scan = scanGoCodeLines(text);
+    const imports = parseGoImports(scan.rawLines, scan.codeLines);
+    const topLevel = parseGoTopLevelDecls(scan.rawLines, scan.codeLines, imports.flagAliases, imports.cobraAliases, imports.flagPackageKind);
+    parse = { ...scan, ...imports, topLevel };
+    if (keptGoChars + text.length > MAX_KEPT_GO_CHARS) {
+      goFileParses.clear();
+      keptGoChars = 0;
+    }
+    goFileParses.set(text, parse);
+    keptGoChars += text.length;
+  }
+  return parse;
+}
+
 export function extractGoPackageContext(fileTexts: readonly string[]): GoPackageContext {
   const packageVars = new Map<string, GoBinding>();
   const structFlagSetFields = new Map<string, Map<string, GoFlagParser>>();
 
   for (const text of fileTexts) {
-    const { rawLines, codeLines } = scanGoCodeLines(text);
-    const { flagAliases, cobraAliases, flagPackageKind } = parseGoImports(rawLines, codeLines);
-    const parsed = parseGoTopLevelDecls(rawLines, codeLines, flagAliases, cobraAliases, flagPackageKind);
+    const parsed = parseGoFile(text).topLevel;
     for (const [name, binding] of parsed.packageVars) {
       packageVars.set(name, binding);
     }
@@ -1021,9 +1044,7 @@ function parseFuncSignatureBindings(
 }
 
 export function extractGoFlagsFromText(text: string, pkgContext?: GoPackageContext): GoFlagCall[] {
-  const { rawLines, codeLines } = scanGoCodeLines(text);
-  const { flagAliases, cobraAliases, flagPackageKind } = parseGoImports(rawLines, codeLines);
-  const topLevel = parseGoTopLevelDecls(rawLines, codeLines, flagAliases, cobraAliases, flagPackageKind);
+  const { rawLines, codeLines, flagAliases, cobraAliases, flagPackageKind, topLevel } = parseGoFile(text);
 
   const rootScope = new Map<string, GoBinding>();
   if (pkgContext !== undefined) {
@@ -1554,17 +1575,23 @@ function shellTestFlags(line: string): string[] {
 }
 const MAX_SHELL_LINE = 4000;
 
+/** Every flag source matches this. The `$` is for a shell test, whose `--` can be split as in `-"-dry-run"`. */
+const FLAG_HINT_RE = /--|\$|type\s*:|flag\.|Flags\(\)|long[\s=(]/;
+
 export function extractIdentifiers(line: string, options: ExtractOptions = {}): Identifier[] {
   const found = new Map<string, Identifier>();
   const mode = options.flags ?? "all";
-  const cleanedForFlags = stripCssCustomProperties(line);
-  const subprocess = isSubprocessInvocationLine(line);
-  if (mode === "all" && !subprocess) {
+  const readFlags =
+    mode !== "none" &&
+    (FLAG_HINT_RE.test(line) || options.goFlagSetReceivers !== undefined) &&
+    !isSubprocessInvocationLine(line);
+  const cleanedForFlags = readFlags ? stripCssCustomProperties(line) : line;
+  if (mode === "all" && readFlags) {
     for (const m of cleanedForFlags.matchAll(FLAG_RE)) {
       found.set(`flag:${m[0]}`, { kind: "flag", name: m[0] });
     }
   }
-  if (mode === "definitions" && !subprocess) {
+  if (mode === "definitions" && readFlags) {
     for (const re of EXPLICIT_CLI_FLAG_DEFS) {
       for (const m of cleanedForFlags.matchAll(re)) {
         found.set(`flag:${m[1]}`, { kind: "flag", name: m[1]! });
@@ -1584,7 +1611,7 @@ export function extractIdentifiers(line: string, options: ExtractOptions = {}): 
       for (const flag of shellTestFlags(line)) found.set(`flag:${flag}`, { kind: "flag", name: flag });
     }
   }
-  if (mode !== "none" && !subprocess) {
+  if (readFlags) {
     for (const re of FLAG_DEFINITIONS) {
       for (const m of cleanedForFlags.matchAll(re)) found.set(`flag:--${m[1]}`, { kind: "flag", name: `--${m[1]}` });
     }
@@ -1596,7 +1623,7 @@ export function extractIdentifiers(line: string, options: ExtractOptions = {}): 
     }
   }
   const envNames = new Set<string>();
-  for (const re of ENV_ACCESSORS) {
+  for (const re of /env/i.test(line) ? ENV_ACCESSORS : []) {
     for (const m of line.matchAll(re)) {
       const name = m[1]!;
       if (options.excludeStandardEnv === true && isStandardEnvVar(name)) continue;

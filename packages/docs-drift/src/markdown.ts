@@ -343,6 +343,7 @@ function backtickRuns(text: string): { closeFor(start: number): number } {
 }
 
 function blankInline(text: string, startInComment: boolean): { text: string; inComment: boolean } {
+  if (!startInComment && !text.includes("`") && !text.includes("<!--")) return { text, inComment: false };
   const runs = backtickRuns(text);
   let out = "";
   let i = 0;
@@ -377,8 +378,10 @@ function blankInline(text: string, startInComment: boolean): { text: string; inC
       inComment = true;
       continue;
     }
-    out += text[i];
-    i++;
+    let end = i + 1;
+    while (end < text.length && text[end] !== "`" && text[end] !== "<") end++;
+    out += text.slice(i, end);
+    i = end;
   }
   return { text: out, inComment };
 }
@@ -649,9 +652,10 @@ export function findMentions(
   needle: string,
   options: { caseInsensitive?: boolean; leadingLineIgnored?: boolean } = {},
 ): Mention[] {
+  const re = new RegExp(`(?<![\\w-])${escapeRegExp(needle)}(?![\\w-])`, options.caseInsensitive ? "i" : "");
+  if (!re.test(content)) return [];
   const lines = content.split("\n");
   const mask = fencedLineMask(lines);
-  const re = new RegExp(`(?<![\\w-])${escapeRegExp(needle)}(?![\\w-])`, options.caseInsensitive ? "i" : "");
   const out: Mention[] = [];
   lines.forEach((line, index) => {
     if (!re.test(line)) return;
