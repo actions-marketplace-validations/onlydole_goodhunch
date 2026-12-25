@@ -136,7 +136,9 @@ export function caseSamples(fixture: FixtureCase, report: DocsDriftReport): Repl
 
 function domain(samples: readonly ReplaySample[], t: Thresholds): ReplayDomain {
   const metrics = evaluateShadowReplay(
-    samples.map((s) => ({ id: `${s.caseId}:${s.target}`, probability: s.probability, groundTruthPositive: s.groundTruthPositive })),
+    samples
+      .filter((s) => s.source !== "failed-open")
+      .map((s) => ({ id: `${s.caseId}:${s.target}`, probability: s.probability, groundTruthPositive: s.groundTruthPositive })),
     t.low,
     t.high,
   );
@@ -215,17 +217,24 @@ export async function runReplay(cases: readonly FixtureCase[], options: ReplayOp
   };
 }
 
-function domainLine(name: string, d: ReplayDomain): string {
-  const m = d.metrics;
+function domainLine(name: "text" | "visual", result: ReplayResult): string {
+  const m = result[name].metrics;
+  const samples = result.samples.filter((s) => s.kind === name);
+  const answered = samples.filter((s) => s.source !== "failed-open");
+  const failed = samples.length - answered.length;
+  // With nothing left to measure, core reports perfect rates, so a failed run prints n/a instead.
+  const none = failed > 0 && answered.length === 0;
+  const noPositives = failed > 0 && !answered.some((s) => s.groundTruthPositive);
   return [
     `${name.padEnd(7)} n ${String(m.total).padStart(3)}`,
     `clear ${m.clearedCount}`,
     `review ${m.uncertainCount}`,
     `flag ${m.flaggedCount}`,
-    `flag precision ${pct(m.flagPrecision)}`,
-    `recall outside clear ${pct(m.recallOutsideClear)}`,
+    `flag precision ${none ? "n/a" : pct(m.flagPrecision)}`,
+    `recall outside clear ${noPositives ? "n/a" : pct(m.recallOutsideClear)}`,
     `missed in clear ${m.missedPositivesInClear}`,
-    `brier ${m.brierScore.toFixed(3)}`,
+    `brier ${none ? "n/a" : m.brierScore.toFixed(3)}`,
+    ...(failed > 0 ? [`failed open ${failed}`] : []),
   ].join("  ");
 }
 
@@ -240,8 +249,8 @@ export function formatReplay(result: ReplayResult): string {
   const lines = [
     `docs-drift replay  mode ${result.mode}  models ${result.models.join(", ") || "none"}  cases ${result.cases}  thresholds low ${result.thresholds.low.toFixed(2)} high ${result.thresholds.high.toFixed(2)}`,
     "",
-    domainLine("text", result.text),
-    domainLine("visual", result.visual),
+    domainLine("text", result),
+    domainLine("visual", result),
     "",
     "tie collapse",
     tieLine("text", result.text),
@@ -256,8 +265,9 @@ export function formatReplay(result: ReplayResult): string {
   ];
   for (const s of result.samples) {
     const truth = s.groundTruthPositive ? "drift" : "ok";
+    const failed = s.source === "failed-open";
     lines.push(
-      `  ${s.kind.padEnd(6)} ${s.band.padEnd(9)} p ${s.probability.toFixed(2)}  ${truth.padEnd(5)}  ${s.source.padEnd(13)} ${s.caseId}  ${s.target}`,
+      `  ${s.kind.padEnd(6)} ${(failed ? "unscored" : s.band).padEnd(9)} p ${failed ? "n/a " : s.probability.toFixed(2)}  ${truth.padEnd(5)}  ${s.source.padEnd(13)} ${s.caseId}  ${s.target}`,
     );
   }
   if (result.mode === "stub") {

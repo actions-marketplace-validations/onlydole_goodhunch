@@ -386,4 +386,17 @@ describe("GitHub Pages demo data", () => {
     expect(html).toContain('ev.key === "ArrowRight"');
     expect(html).toContain('ev.key === "ArrowLeft"');
   });
+
+  test("web fonts load without blocking the first paint, with a no-JavaScript fallback", () => {
+    const external = /<link\b(?=[^>]*\brel="stylesheet")[^>]*\bhref="(https:[^"]+)"[^>]*>/g;
+    const fallback = [...html.matchAll(/<noscript>(.*?)<\/noscript>/gs)].map((m) => m[1]!).join("");
+    const links = [...html.replace(/<noscript>.*?<\/noscript>/gs, "").matchAll(external)];
+    expect(links.length).toBeGreaterThan(0);
+    for (const [tag, href] of links) {
+      expect(tag).toContain('media="print"');
+      expect(tag).toContain(`onload="this.media='all'"`);
+      expect(href).toContain("display=swap");
+      expect([...fallback.matchAll(external)].map((m) => m[1])).toContain(href);
+    }
+  });
 });

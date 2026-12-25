@@ -26,6 +26,7 @@ import {
   isTestOrMockFile,
   maskComments,
   maskCommentsAndStrings,
+  parseHeading,
   reportProse,
   symbolParts,
   type DeterministicFacts,
@@ -259,8 +260,8 @@ const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+/;
 const TABLE_ROW = /^\s*\|/;
 
 const METADATA_KEY = String.raw`(?:files?|paths?|locations?|cwe(?:\s+ids?)?|cvss(?:\s+v?\d(?:\.\d)?)?(?:\s+(?:score|vector))?|severity|score|vector|attack\s+vector|components?|packages?|modules?|ecosystem|product|vendor|project|repository|repo|commit|branch|affected(?:\s+(?:versions?|components?|products?|files?|packages?|functions?))?|versions?|patched(?:\s+versions?)?|fixed(?:\s+(?:in|versions?))?|tested(?:\s+(?:on|versions?|with))?|platform|os|reporter|researcher|credits?|reported(?:\s+by)?|discovered(?:\s+by)?|date|cve(?:\s+ids?)?|ghsa(?:\s+ids?)?|weakness|(?:vulnerability|bug|issue)\s+(?:type|class)|type|category|status|functions?|endpoints?|url|lines?)`;
-const BOLD_METADATA = new RegExp(String.raw`^\s*(?:\*\*|__)\s*(${METADATA_KEY})\s*(?:(:)\s*(?:\*\*|__)|(?:\*\*|__)\s*(:)?)\s*(.*)$`, "i");
-const PLAIN_METADATA = new RegExp(String.raw`^\s*(${METADATA_KEY})\s*:\s*(.*)$`, "i");
+const BOLD_METADATA = new RegExp(String.raw`^\s*(?:\*\*|__)\s*(${METADATA_KEY})\s*(?:(:)\s*(?:\*\*|__)|(?:\*\*|__)(?:\s*(:))?)\s*(\S.*|)$`, "i");
+const PLAIN_METADATA = new RegExp(String.raw`^\s*(${METADATA_KEY})\s*:\s*(\S.*|)$`, "i");
 const LOCATION_KEY = /^(?:files?|paths?|locations?|endpoints?|url|functions?|lines?)$/i;
 
 function looksLikeLocation(value: string): boolean {
@@ -348,7 +349,7 @@ const LOG_LINE = new RegExp(LOG_PATTERNS.join("|"));
 const META_SENTENCE = /\b(?:this (?:response|answer|write-?up)|you (?:provided|asked|requested|need|shared)|I(?:'ve| have| will|'ll) (?:provided|present(?:ed)?|prepared|written|created|tailored))\b/i;
 
 function proseWordCount(sentence: string): number {
-  const plain = sentence.replace(/`[^`]*`/g, " ").replace(/\S*[/:]\S*/g, " ");
+  const plain = sentence.replace(/`[^`]*`/g, " ").replace(/(?<!\S)[^\s/:]*[/:]\S*/g, " ");
   return plain.match(/\b[A-Za-z]{3,}\b/g)?.length ?? 0;
 }
 
@@ -435,7 +436,7 @@ export function sectionKind(heading: string): SectionKind {
   const text = heading
     .replace(/\*\*/g, "")
     .replace(/^\s*\d+[.)]\s*/, "")
-    .replace(/(?:\s*[^\w\s])+$/u, "")
+    .replace(/(?<!\W)\W*[^\w\s]$/u, "")
     .replace(/\s+/g, " ")
     .trim();
   if (FIX_LABEL.test(text)) return "fix";
@@ -455,7 +456,7 @@ function proseSentences(text: string): string[] {
 const IMPACT_CUES = new RegExp(IMPACT_CUE.source, "gi");
 
 function harmsIn(sentence: string, inImpact: boolean): string[] {
-  const text = sentence.replace(/[.!?]+$/, "").trim();
+  const text = sentence.replace(/(?<![.!?])[.!?]+$/, "").trim();
   const cues = [...text.matchAll(IMPACT_CUES)];
   const out: string[] = [];
   const rawPrefix = text.slice(0, cues[0]?.index ?? text.length);
@@ -515,7 +516,7 @@ function splitDisclaimerAnd(part: string): string[] {
 }
 
 function withoutDisclaimers(clause: string): string[] {
-  const trim = (s: string): string => s.replace(/[\s,;:-]+$/, "").trim();
+  const trim = (s: string): string => s.replace(/(?<![\s,;:-])[\s,;:-]+$/, "").trim();
   const whole = trim(clause);
   const leading = /^(?:although|though|even\s+though|while)\s+([^,]+),\s*(.+)$/i.exec(whole);
   const parts = (
@@ -526,9 +527,13 @@ function withoutDisclaimers(clause: string): string[] {
   return harms.filter((h) => proseWordCount(h) >= 3);
 }
 
-const MARKDOWN_HEADING = /^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
-const INLINE_LABEL = /^\s*(?:\*\*|__)?\s*([A-Za-z][A-Za-z ]{0,40}?)\s*(?::\s*(?:\*\*|__)|(?:\*\*|__)\s*:|:)\s*(\S.*)$/;
-const EXPLICIT_LABEL = /^\s*(?:\*\*[^*\n]+\*\*:?|[^:\n]+:)\s*$/;
+const INLINE_LABEL = /^\s*(?:(?:\*\*|__)\s*)?([A-Za-z][A-Za-z ]{0,40}?)\s*(?::\s*(?:\*\*|__)|(?:\*\*|__)\s*:|:)\s*(\S.*)$/;
+const EXPLICIT_LABEL = /^(?:\s*\*\*[^*\n]+\*\*:?|[^:\n]+:)\s*$/;
+
+/** `parseHeading` for a line indented up to three spaces, as Markdown allows. */
+function markdownHeading(line: string): ReturnType<typeof parseHeading> {
+  return parseHeading(line.replace(/^ {0,3}/, ""));
+}
 
 function endsSection(label: string): boolean {
   return sectionKind(label) !== "other" || SECTION_LABEL.test(label);
@@ -544,12 +549,12 @@ function impactBlocks(report: ParsedReport): string[] {
     blocks.push(current);
   };
   for (const line of reportProse(report.text).split("\n")) {
-    const heading = MARKDOWN_HEADING.exec(line);
-    if (heading?.[1] !== undefined && heading[2] !== undefined) {
-      const depth = heading[1].length;
+    const heading = markdownHeading(line);
+    if (heading !== null) {
+      const depth = heading.level;
       if (current !== null && level > 0 && depth > level) continue;
       current = null;
-      if (heading[2].trim() !== report.title.trim() && sectionKind(heading[2]) === "impact") open([], depth);
+      if (heading.text.trim() !== report.title.trim() && sectionKind(heading.text) === "impact") open([], depth);
       continue;
     }
     const label = labelLine(line);
@@ -664,7 +669,7 @@ export function claimProse(report: ParsedReport): { readonly claims: string; rea
   let inFix = false;
   let openedByLabel = false;
   for (const line of reportProse(report.text).split("\n")) {
-    const heading = /^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1];
+    const heading = markdownHeading(line)?.text;
     const label = heading === undefined ? labelLine(line) : null;
     const fixLabel = label !== null && sectionKind(label) === "fix";
     if (heading !== undefined) {
@@ -736,6 +741,7 @@ export function buildCodeWindows(report: ParsedReport, facts: DeterministicFacts
   const otherFiles = (file: string): string[] =>
     foundPaths.filter((q) => q.resolvedPath !== file && !file.endsWith(q.path)).map((q) => q.path);
   const symbolClaim = (name: string, file: string): { claim: string; claimSentence: string } => {
+    if (windows.length >= MAX_WINDOWS) return { claim: "", claimSentence: "" };
     const { claim, sentence } = claimOf(prose, { symbols: [name, `${name}()`, leafOf(name)], files: [file] }, report.title);
     return { claim, claimSentence: sentence };
   };
@@ -764,6 +770,10 @@ export function buildCodeWindows(report: ParsedReport, facts: DeterministicFacts
     const shownTo = coverage.get(key);
     if (shownTo !== undefined) {
       if (citedEnd > shownTo) uncovered.push(label);
+      continue;
+    }
+    if (windows.length >= MAX_WINDOWS) {
+      uncovered.push(label);
       continue;
     }
     const { parts, complete } = citedRangeWindows(p.line, citedEnd, lines.length);

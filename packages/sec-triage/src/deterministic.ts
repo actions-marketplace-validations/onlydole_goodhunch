@@ -106,7 +106,8 @@ const BACKTICK_PATH = new RegExp(
 const GITHUB_BLOB_URL =
   /https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/blob\/([^/\s]+)\/([^\s#)>\]"'`]+)(?:#L(\d+)(?:-L(\d+))?)?/g;
 
-const ANY_URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s)>\]"'`]+/gi;
+/** Group 1 is any text before the scheme in the same run, so each run is scanned once. */
+const ANY_URL = /(?<![a-z0-9+.-])(?=[a-z0-9+.-]+:\/\/[^\s)>\]"'`])([a-z0-9+.-]*?)(\b[a-z][a-z0-9+.-]*:\/\/[^\s)>\]"'`]+)/gi;
 
 const SPECULATIVE_PHRASES = [
   "could potentially",
@@ -409,12 +410,17 @@ function findReporterFiles(text: string, prose: string, fences: readonly CodeBlo
   for (const m of prose.matchAll(/`([^`\n]+)`/g)) {
     if (m[1] !== undefined && isCommandSpan(m[1])) for (const f of commandFiles(m[1])) names.add(f);
   }
-  for (const m of prose.matchAll(REPORTER_FILE_CONTEXT)) {
+  // A `+` or `-` after a run's last extension can't be in a file name. Blanking it keeps each name attempt to one word.
+  const nameable = prose.replace(/[\w.+-]+/g, (run) => {
+    const end = /^.*\.[A-Za-z]/.exec(run)?.[0].length ?? 0;
+    return run.slice(0, end) + run.slice(end).replace(/[+-]/g, " ");
+  });
+  for (const m of nameable.matchAll(REPORTER_FILE_CONTEXT)) {
     if (m[1] !== undefined) names.add(m[1].replace(/^\.\//, ""));
   }
   let inAttachments = false;
   for (const line of text.split("\n")) {
-    const heading = /^#{1,6}\s+(.+)$/.exec(line) ?? /^\s*\*\*([^*]+)\*\*:?\s*$/.exec(line);
+    const heading = /^#{1,6}\s+(\S.*|.)$/.exec(line) ?? /^\s*\*\*([^*]+)\*\*:?\s*$/.exec(line);
     if (heading?.[1] !== undefined) {
       inAttachments = ATTACHMENT_HEADING.test(heading[1]);
       continue;
@@ -461,7 +467,7 @@ function extractPaths(rawProse: string, fences: readonly CodeBlock[]): CitedPath
       github: { repository: `${owner}/${name}`.toLowerCase(), ref: decodeURIComponent(ref) },
     });
   }
-  let withoutUrls = prose.replace(ANY_URL, (u) => " ".repeat(u.length));
+  let withoutUrls = prose.replace(ANY_URL, (_m, lead: string, url: string) => lead + " ".repeat(url.length));
   withoutUrls = withoutUrls.replace(
     BACKTICK_PATH,
     (span: string, path: string, colonLine: string | undefined, colonEnd: string | undefined, hashLine: string | undefined, hashEnd: string | undefined, offset: number, whole: string) => {
@@ -566,7 +572,7 @@ function extractSymbols(prose: string, fences: readonly CodeBlock[]): CitedSymbo
     seen.add(cleaned);
     out.push(weak ? { name: cleaned, source, weak } : { name: cleaned, source });
   };
-  const withoutUrls = prose.replace(ANY_URL, " ");
+  const withoutUrls = prose.replace(ANY_URL, "$1 ");
   const weak: string[] = [];
   for (const m of withoutUrls.matchAll(/`([^`\n]+)`/g)) {
     const span = m[1];
@@ -611,6 +617,22 @@ function extractSymbols(prose: string, fences: readonly CodeBlock[]): CitedSymbo
   return out;
 }
 
+/**
+ * The level and text of a Markdown heading, without its closing hashes, or null. It accepts what
+ * `/^(#{1,6})\s+(.+?)\s*#*\s*$/` accepts, but that pattern takes cubic time on a run of spaces.
+ */
+export function parseHeading(line: string): { readonly level: number; readonly text: string } | null {
+  const [lead, hashes] = /^(#{1,6})\s+/.exec(line) ?? [];
+  if (lead === undefined || hashes === undefined) return null;
+  const body = line.slice(lead.length).trimEnd();
+  if (body === "") {
+    const blank = /^#{1,6}\s+(.)\s*$/.exec(line)?.[1];
+    return blank === undefined ? null : { level: hashes.length, text: blank };
+  }
+  const text = body.replace(/(?<!#)#+$/, "").trimEnd() || body.slice(0, 1);
+  return /^.*$/.test(text) ? { level: hashes.length, text } : null;
+}
+
 function splitSections(markdown: string): ReportSection[] {
   const sections: ReportSection[] = [];
   let heading = "(preamble)";
@@ -624,10 +646,10 @@ function splitSections(markdown: string): ReportSection[] {
   };
   for (const line of markdown.split(/\r?\n/)) {
     if (/^\s*(`{3,}|~{3,})/.test(line)) inFence = !inFence;
-    const h = inFence ? null : /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
-    if (h && h[1] !== undefined) {
+    const h = inFence ? null : parseHeading(line);
+    if (h !== null) {
       flush();
-      heading = h[1];
+      heading = h.text;
       buffer = [line];
     } else {
       buffer.push(line);
@@ -690,7 +712,7 @@ export function parseReport(raw: string, options: { readonly id: string; readonl
   const { prose, fences } = splitFences(text);
   const plain = unescapeMarkdown(prose);
   const codeBlocks = fences.map(classifyCodeBlock);
-  const titleMatch = /^#\s+(.+?)\s*$/m.exec(prose);
+  const titleMatch = /^#\s+(\S(?:.*\S)?|.)/m.exec(prose);
   const firstLine = prose.split("\n").find((l) => l.trim().length > 0) ?? "";
   const sections = splitSections(text);
   return {
@@ -868,8 +890,15 @@ function projectNames(absRoot: string, suppliedRoot: string, git: boolean): stri
   return [...names].sort();
 }
 
-function gitText(absRoot: string, args: readonly string[]): string | null {
-  const proc = spawnSync("git", ["-C", absRoot, ...args], { encoding: "utf8" });
+const GIT_LOOKUP_TIMEOUT_MS = 10_000;
+
+/** `GIT_ALLOW_PROTOCOL` stops the fetch on a Git too old for `GIT_NO_LAZY_FETCH`, such as 2.39.3. */
+function gitText(absRoot: string, args: readonly string[], timeout = GIT_LOOKUP_TIMEOUT_MS): string | null {
+  const proc = spawnSync("git", ["-C", absRoot, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" },
+    timeout,
+  });
   return proc.status === 0 ? proc.stdout.trim() : null;
 }
 
@@ -881,27 +910,32 @@ export function githubRepositoryOf(url: string): string | null {
 
 const SAFE_REF = /^[\w][\w.\-]*$/;
 
-function gitRevisionCheck(absRoot: string, hasFile: (rel: string) => boolean): (ref: string, relPath: string) => boolean {
+function gitRevisionCheck(
+  absRoot: string,
+  hasFile: (rel: string) => boolean,
+  timeout?: number,
+): (ref: string, relPath: string) => boolean {
+  const lookup = (args: readonly string[]): string | null => gitText(absRoot, args, timeout);
   let head: string | null | undefined;
   return (ref, relPath) => {
     if (!SAFE_REF.test(ref) || ref.includes("..")) return false;
     const commit =
-      gitText(absRoot, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) ??
-      gitText(absRoot, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${ref}^{commit}`]);
+      lookup(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) ??
+      lookup(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${ref}^{commit}`]);
     if (commit === null) return false;
     if (!hasFile(relPath)) {
-      head ??= gitText(absRoot, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+      head ??= lookup(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
       return head !== null && commit === head;
     }
-    const cited = gitText(absRoot, ["rev-parse", "--verify", "--quiet", `${commit}:./${relPath}`]);
-    const local = gitText(absRoot, ["hash-object", "--", relPath]);
+    const cited = lookup(["rev-parse", "--verify", "--quiet", `${commit}:./${relPath}`]);
+    const local = lookup(["hash-object", "--", relPath]);
     return cited !== null && cited === local;
   };
 }
 
 export function indexRepo(
   root: string,
-  options: { readonly maxFiles?: number; readonly useGit?: boolean } = {},
+  options: { readonly maxFiles?: number; readonly useGit?: boolean; readonly gitTimeoutMs?: number } = {},
 ): RepoIndex {
   const maxFiles = options.maxFiles ?? 50_000;
   const useGit = options.useGit ?? true;
@@ -928,6 +962,22 @@ export function indexRepo(
         trackedDirs.add(p);
       }
     }
+    const listings = new Map<string, ReadonlySet<string> | null>();
+    const listing = (dir: string): ReadonlySet<string> | null => {
+      let names = listings.get(dir);
+      if (names === undefined) {
+        try {
+          names = realpathSync(dir) === dir ? new Set(readdirSync(dir)) : null;
+        } catch {
+          names = null;
+        }
+        listings.set(dir, names);
+      }
+      return names;
+    };
+    // A case-insensitive disk opens other spellings, and realpathSync on macOS throws for an unreadable file.
+    const isRealPath = (abs: string, mode: number): boolean =>
+      ((mode & 0o444) === 0o444 && listing(dirname(abs))?.has(basename(abs)) === true) || realpathSync(abs) === abs;
     const ordered = [...tracked.filter((e) => !inIgnoredDir(e.path)), ...tracked.filter((e) => inIgnoredDir(e.path))];
     for (const { path: rel, gitlink, symlink } of ordered) {
       if (gitlink) {
@@ -942,9 +992,10 @@ export function indexRepo(
       let usable = false;
       let inTree: "file" | "absent" | "other" = "other";
       try {
-        const isFile = lstatSync(abs).isFile();
+        const st = lstatSync(abs);
+        const isFile = st.isFile();
         inTree = isFile ? "file" : "other";
-        usable = !symlink && isFile && realpathSync(abs) === abs;
+        usable = !symlink && isFile && isRealPath(abs, st.mode);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") inTree = "absent";
         usable = false;
@@ -1014,7 +1065,7 @@ export function indexRepo(
     rootAliases: suppliedRoot === absRoot ? [] : [suppliedRoot],
     repoNames: projectNames(absRoot, suppliedRoot, tracked !== null),
     githubRepository: tracked !== null ? githubRepositoryOf(gitText(absRoot, ["config", "--get", "remote.origin.url"]) ?? "") : null,
-    ...(tracked !== null ? { confirmsRevision: gitRevisionCheck(absRoot, (rel) => fileSet.has(rel)) } : {}),
+    ...(tracked !== null ? { confirmsRevision: gitRevisionCheck(absRoot, (rel) => fileSet.has(rel), options.gitTimeoutMs) } : {}),
     files,
     extensions,
     truncated,
@@ -1031,18 +1082,17 @@ export function indexRepo(
     read(relPath: string, options?: { cache?: boolean }): string | null {
       if (!fileSet.has(relPath)) return null;
       if (cache.has(relPath)) return cache.get(relPath) ?? null;
-      const abs = safeResolve(absRoot, relPath);
+      const abs = join(absRoot, relPath);
       let content: string | null = null;
-      if (abs !== null && abs === join(absRoot, relPath)) {
-        try {
-          const st = lstatSync(abs);
-          if (st.isFile() && st.size <= MAX_INDEXED_FILE_BYTES) {
-            const buf = readFileSync(abs);
-            content = buf.includes(0) ? null : buf.toString("utf8");
-          }
-        } catch {
-          content = null;
+      try {
+        // Checked on every read, because the tree can change after it was indexed.
+        const st = realpathSync(abs) === abs ? lstatSync(abs) : null;
+        if (st?.isFile() && st.size <= MAX_INDEXED_FILE_BYTES) {
+          const buf = readFileSync(abs);
+          content = buf.includes(0) ? null : buf.toString("utf8");
         }
+      } catch {
+        content = null;
       }
       if (options?.cache !== false) cache.set(relPath, content);
       return content;
@@ -1472,12 +1522,19 @@ const DEFINITION_LOOKAHEAD = 20;
  * always gets its definition window.
  */
 export function findDefinitionLine(content: string, name: string, file?: string): number | null {
-  const lines = maskSource(content, file, true).replace(/\n$/, "").split("\n");
+  return definitionLineIn(definitionLines(content, file), name);
+}
+
+function definitionLines(content: string, file?: string): string[] {
+  return maskSource(content, file, true).replace(/\n$/, "").split("\n");
+}
+
+function definitionLineIn(lines: readonly string[], name: string): number | null {
   const word = new RegExp(String.raw`(?<![\w$])${escapeRegExp(name)}(?![\w$])`);
   const definition = definitionPattern(name);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    if (!word.test(line)) continue;
+    if (!line.includes(name) || !word.test(line)) continue;
     const m = definition.exec(lines.slice(i, i + DEFINITION_LOOKAHEAD + 1).join("\n"));
     if (m !== null && m.index < line.length) return i + 1;
   }
@@ -1533,53 +1590,81 @@ export function symbolParts(name: string): string[] {
   return name.split(/\.|::|->/).filter((s) => s.length > 0);
 }
 
-function checkSymbol(repo: RepoIndex, symbol: CitedSymbol, citedFiles: ReadonlySet<string>): SymbolCheck {
+function symbolQuery(symbol: CitedSymbol) {
   const parts = symbolParts(symbol.name);
   const leaf = parts[parts.length - 1] ?? symbol.name;
-  const word = (part: string): RegExp => new RegExp(String.raw`(?<![\w$])${escapeRegExp(part)}(?![\w$])`);
+  const occursIn = (part: string): ((content: string) => boolean) => {
+    const word = new RegExp(String.raw`(?<![\w$])${escapeRegExp(part)}(?![\w$])`);
+    return (content) => content.includes(part) && word.test(content);
+  };
   const rustPath = symbol.name.includes("::") && parts.length >= 2;
   const parent = rustPath ? (parts[parts.length - 2] ?? "") : "";
-  const occurrences = rustPath ? [word(leaf)] : parts.map(word);
-  const parentInPath = (file: string): boolean => file.split(/[/.]/).includes(parent);
-  const foundIn: string[] = [];
-  const definedIn: string[] = [];
-  let unreadableSource = false;
-  let seenOutsideSource = false;
-  let nonSourceBytes = 0;
-  for (const file of repo.files) {
-    const isSource = SOURCE_EXTENSIONS.has(extname(file).toLowerCase());
-    if (!isSource && nonSourceBytes > MAX_NON_SOURCE_SCAN_BYTES) {
-      unreadableSource = true;
-      continue;
-    }
-    const content = isSource ? repo.read(file) : repo.read(file, { cache: false });
-    if (content === null) {
-      if (mayHoldSymbols(file)) unreadableSource = true;
-      continue;
-    }
-    if (!isSource) nonSourceBytes += content.length;
-    if (!occurrences.every((re) => re.test(content))) continue;
-    if (rustPath && !parentInPath(file) && !word(parent).test(content)) continue;
-    if (!isSource) {
-      seenOutsideSource = true;
-      continue;
-    }
-    foundIn.push(file);
-    if (findDefinitionLine(content, leaf, file) !== null) definedIn.push(file);
-  }
-  const external = EXTERNAL_SYMBOLS.has(symbol.name) || EXTERNAL_SYMBOLS.has(leaf);
-  const searchComplete = repo.symbolSearchComplete && !unreadableSource && !seenOutsideSource;
-  const status: SymbolStatus =
-    foundIn.length > 0 ? "found" : external ? "external" : searchComplete ? "missing" : "unindexed";
+  const occurrences = (rustPath ? [leaf] : parts).map(occursIn);
+  const parentOccurs = occursIn(parent);
   return {
-    name: symbol.name,
-    source: symbol.source,
-    status,
-    definedIn: byCodeFileRank(definedIn),
-    foundIn: byCodeFileRank(foundIn).slice(0, 20),
-    inCitedFile: foundIn.some((f) => citedFiles.has(f)),
-    ...(symbol.weak === true ? { weak: true } : {}),
+    symbol,
+    leaf,
+    external: EXTERNAL_SYMBOLS.has(symbol.name) || EXTERNAL_SYMBOLS.has(leaf),
+    foundIn: [] as string[],
+    definedIn: [] as string[],
+    matches: (file: string, content: string): boolean =>
+      occurrences.every((occurs) => occurs(content)) &&
+      (!rustPath || file.split(/[/.]/).includes(parent) || parentOccurs(content)),
   };
+}
+
+function checkSymbols(repo: RepoIndex, symbols: readonly CitedSymbol[], citedFiles: ReadonlySet<string>): SymbolCheck[] {
+  if (symbols.length === 0) return [];
+  const queries = symbols.map(symbolQuery);
+  const nonSource: string[] = [];
+  let searchComplete = repo.symbolSearchComplete;
+  for (const file of repo.files) {
+    if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase())) {
+      nonSource.push(file);
+      continue;
+    }
+    const content = repo.read(file);
+    if (content === null) {
+      if (mayHoldSymbols(file)) searchComplete = false;
+      continue;
+    }
+    let lines: string[] | undefined;
+    for (const query of queries) {
+      if (!query.matches(file, content)) continue;
+      query.foundIn.push(file);
+      lines ??= definitionLines(content, file);
+      if (definitionLineIn(lines, query.leaf) !== null) query.definedIn.push(file);
+    }
+  }
+  // Other files only decide between missing and unindexed, so stop once nothing can still be missing.
+  let absent = queries.filter((query) => query.foundIn.length === 0 && !query.external);
+  let nonSourceBytes = 0;
+  for (const file of nonSource) {
+    if (nonSourceBytes > MAX_NON_SOURCE_SCAN_BYTES) searchComplete = false;
+    if (!searchComplete || absent.length === 0) break;
+    const content = repo.read(file, { cache: false });
+    if (content === null) {
+      if (mayHoldSymbols(file)) searchComplete = false;
+      continue;
+    }
+    nonSourceBytes += content.length;
+    absent = absent.filter((query) => !query.matches(file, content));
+  }
+  const missing = new Set(searchComplete ? absent : []);
+  return queries.map((query) => {
+    const { symbol, foundIn, definedIn } = query;
+    const status: SymbolStatus =
+      foundIn.length > 0 ? "found" : query.external ? "external" : missing.has(query) ? "missing" : "unindexed";
+    return {
+      name: symbol.name,
+      source: symbol.source,
+      status,
+      definedIn: byCodeFileRank(definedIn),
+      foundIn: byCodeFileRank(foundIn).slice(0, 20),
+      inCitedFile: foundIn.some((f) => citedFiles.has(f)),
+      ...(symbol.weak === true ? { weak: true } : {}),
+    };
+  });
 }
 
 const STOPWORDS: ReadonlySet<string> = new Set([
@@ -1594,7 +1679,7 @@ function contentTokens(text: string): Set<string> {
     .toLowerCase()
     .replace(/`[^`]*`/g, (m) => m.replace(/[^a-z0-9-]+/g, " "))
     .split(/[^a-z0-9-]+/)
-    .map((t) => t.replace(/^-+|-+$/g, ""))
+    .map((t) => t.replace(/^-+|(?<!-)-+$/g, ""))
     .filter((t) => t.length >= 4 && !STOPWORDS.has(t));
   return new Set(tokens.map(stem));
 }
@@ -1757,7 +1842,7 @@ export function verifyReport(report: ParsedReport, repo: RepoIndex, policy: Secu
   });
 
   const citedFiles = new Set(paths.flatMap((p) => (p.resolvedPath !== null ? [p.resolvedPath] : [])));
-  const symbols = report.symbols.map((s) => checkSymbol(repo, s, citedFiles));
+  const symbols = checkSymbols(repo, report.symbols, citedFiles);
 
   for (const p of paths.filter(isCountedPath)) {
     if (p.status === "missing") {
